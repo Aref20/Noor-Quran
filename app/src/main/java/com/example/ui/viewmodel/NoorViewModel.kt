@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.room.withTransaction
 import com.example.AppContainer
 import com.example.audio.AudioPlaybackState
+import com.example.audio.PackDownloadProgress
 import com.example.audio.SleepTimerOption
 import com.example.audio.SurahDownloadProgress
 import com.example.data.cloud.SyncSummary
@@ -22,6 +23,7 @@ import com.example.data.local.BookmarkEntity
 import com.example.data.local.JournalEntryEntity
 import com.example.data.local.QuranArabicFont
 import com.example.data.local.ReadingLogEntity
+import com.example.data.local.ReadingMode
 import com.example.data.local.ReadingPlanEntity
 import com.example.data.local.SearchMatchWithContext
 import com.example.data.local.SeedState
@@ -71,6 +73,7 @@ data class CloudSyncUiState(
 data class ReaderTarget(
     val surahNumber: Int = 1,
     val scrollToAyah: Int = 1,
+    val pageNumber: Int = 1,
     val requestToken: Long = 0L
 )
 
@@ -157,6 +160,7 @@ class NoorViewModel(
 
     val playbackState: StateFlow<AudioPlaybackState> = audioController.playbackState
     val activeAudioDownloads: StateFlow<Map<String, SurahDownloadProgress>> = audioController.activeDownloads
+    val activePackDownload: StateFlow<PackDownloadProgress?> = audioController.activePackDownload
 
     val currentUser: StateFlow<FirebaseUser?> = Firebase.auth.authStateFlow().stateIn(
         scope = viewModelScope,
@@ -253,6 +257,7 @@ class NoorViewModel(
             _readerTarget.value = ReaderTarget(
                 surahNumber = prefs.lastSurah,
                 scrollToAyah = prefs.lastAyah,
+                pageNumber = prefs.lastPage,
                 requestToken = System.currentTimeMillis()
             )
             refreshDailyVerse()
@@ -279,14 +284,24 @@ class NoorViewModel(
     fun openSurahAyah(surahNumber: Int, ayahNumber: Int = 1) {
         val safeSurah = surahNumber.coerceIn(1, 114)
         val safeAyah = ayahNumber.coerceAtLeast(1)
+        val cachedPage = allSurahs.value.firstOrNull { it.number == safeSurah }?.startPage ?: 1
         _readerTarget.value = ReaderTarget(
             surahNumber = safeSurah,
             scrollToAyah = safeAyah,
+            pageNumber = cachedPage,
             requestToken = System.currentTimeMillis()
         )
         viewModelScope.launch {
-            val ayah = dao.getAyah(safeSurah, safeAyah) ?: dao.getAyah(safeSurah, 1)
+            val ayah = withContext(Dispatchers.IO) {
+                dao.getAyah(safeSurah, safeAyah) ?: dao.getAyah(safeSurah, 1)
+            }
             if (ayah != null) {
+                _readerTarget.value = ReaderTarget(
+                    surahNumber = ayah.surahNumber,
+                    scrollToAyah = ayah.ayahNumber,
+                    pageNumber = ayah.page,
+                    requestToken = System.currentTimeMillis()
+                )
                 prefsRepo.updateLastRead(ayah.surahNumber, ayah.ayahNumber, ayah.page)
             }
         }
@@ -316,10 +331,53 @@ class NoorViewModel(
     }
 
     fun openPage(pageNumber: Int) {
+        val safePage = pageNumber.coerceIn(1, 604)
         viewModelScope.launch {
-            val first = dao.getFirstAyahOfPage(pageNumber.coerceIn(1, 604)) ?: return@launch
-            openSurahAyah(first.surahNumber, first.ayahNumber)
+            val first = withContext(Dispatchers.IO) { dao.getFirstAyahOfPage(safePage) } ?: return@launch
+            _readerTarget.value = ReaderTarget(
+                surahNumber = first.surahNumber,
+                scrollToAyah = first.ayahNumber,
+                pageNumber = safePage,
+                requestToken = System.currentTimeMillis()
+            )
+            prefsRepo.updateLastRead(first.surahNumber, first.ayahNumber, safePage)
         }
+    }
+
+    suspend fun loadMushafPageItems(pageNumber: Int): List<AyahDisplayItem> = withContext(Dispatchers.IO) {
+        val safePage = pageNumber.coerceIn(1, 604)
+        val ayahs = dao.getAyahsByPageOnce(safePage)
+        if (ayahs.isEmpty()) return@withContext emptyList()
+        val globals = ayahs.map { it.globalNumber }
+        val translations = dao.getEnabledTranslationsForGlobalsOnce(globals)
+        val editions = translationEditions.value.associate { it.id to it.name }
+        val surahMap = allSurahs.value.associateBy { it.number }
+        val bmGlobals = bookmarks.value.map { it.globalNumber }.toSet()
+        val noteMap = notes.value.associateBy { it.globalNumber }
+        val transByGlobal = translations.groupBy { it.globalNumber }
+
+        ayahs.map { ayah ->
+            val surah = surahMap[ayah.surahNumber]
+            val trList = transByGlobal[ayah.globalNumber].orEmpty().map { tr ->
+                (editions[tr.editionId] ?: tr.editionId) to tr.text
+            }
+            AyahDisplayItem(
+                ayah = ayah,
+                surahNameArabic = surah?.nameArabic ?: "",
+                surahNameEnglish = surah?.nameEnglish ?: "",
+                translations = trList,
+                bookmarked = ayah.globalNumber in bmGlobals,
+                noteContent = noteMap[ayah.globalNumber]?.content
+            )
+        }
+    }
+
+    suspend fun getPageForGlobalAyah(globalNumber: Int): Int? = withContext(Dispatchers.IO) {
+        dao.getAyahByGlobal(globalNumber)?.page
+    }
+
+    fun setReadingMode(mode: ReadingMode) {
+        viewModelScope.launch { prefsRepo.setReadingMode(mode) }
     }
 
     fun jumpToReferenceString(input: String, onResolved: () -> Unit = {}): Boolean {
@@ -378,6 +436,26 @@ class NoorViewModel(
     fun downloadSurahAudio(surahNumber: Int) {
         audioController.downloadSurahAudio(preferences.value.selectedReciterId, surahNumber)
     }
+
+    fun downloadJuzAmmaPack(reciterId: String = preferences.value.selectedReciterId) {
+        val label = if (preferences.value.uiLanguage == "en") "Juz Amma (78–114)" else "جزء عمّ (78–114)"
+        audioController.downloadSurahPack(reciterId, (78..114).toList(), label)
+    }
+
+    fun downloadFullQuranPack(reciterId: String = preferences.value.selectedReciterId) {
+        val label = if (preferences.value.uiLanguage == "en") "Full Quran (1–114)" else "المصحف الكامل (1–114)"
+        audioController.downloadSurahPack(reciterId, (1..114).toList(), label)
+    }
+
+    fun cancelPackDownload() {
+        audioController.cancelPackDownload()
+    }
+
+    fun isSurahBundledOffline(reciterId: String, surahNumber: Int, ayahCount: Int): Boolean =
+        audioController.isSurahBundledOffline(reciterId, surahNumber, ayahCount)
+
+    fun bundledAyahCount(reciterId: String): Int =
+        audioController.bundledAyahCount(reciterId)
 
     fun deleteSurahAudio(reciterId: String, surahNumber: Int) {
         viewModelScope.launch {

@@ -18,11 +18,13 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
 enum class AppThemeMode { SYSTEM, LIGHT, SEPIA, DARK }
 enum class AccentPalette { EMERALD, SAPPHIRE, GOLD, TERRACOTTA, PLUM }
 enum class QuranArabicFont { AMIRI_QURAN, SCHEHERAZADE, NOTO_NASKH }
+enum class ReadingMode { MUSHAF_PAGE, VERSE_CARDS, CONTINUOUS_FLOW }
 
 data class UserPreferences(
     val lastSurah: Int = 1,
     val lastAyah: Int = 1,
     val lastPage: Int = 1,
+    val readingMode: ReadingMode = ReadingMode.MUSHAF_PAGE,
     val showTranslation: Boolean = true,
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val accentPalette: AccentPalette = AccentPalette.EMERALD,
@@ -42,6 +44,7 @@ class PreferencesRepository(private val context: Context) {
         val LAST_SURAH = intPreferencesKey("last_surah")
         val LAST_AYAH = intPreferencesKey("last_ayah")
         val LAST_PAGE = intPreferencesKey("last_page")
+        val READING_MODE = stringPreferencesKey("reading_mode")
         val SHOW_TRANSLATION = booleanPreferencesKey("show_translation")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val ACCENT_PALETTE = stringPreferencesKey("accent_palette")
@@ -61,6 +64,7 @@ class PreferencesRepository(private val context: Context) {
             lastSurah = (prefs[Keys.LAST_SURAH] ?: 1).coerceIn(1, 114),
             lastAyah = (prefs[Keys.LAST_AYAH] ?: 1).coerceIn(1, 286),
             lastPage = (prefs[Keys.LAST_PAGE] ?: 1).coerceIn(1, 604),
+            readingMode = ReadingMode.entries.firstOrNull { it.name == prefs[Keys.READING_MODE] } ?: ReadingMode.MUSHAF_PAGE,
             showTranslation = prefs[Keys.SHOW_TRANSLATION] ?: true,
             themeMode = AppThemeMode.entries.firstOrNull { it.name == prefs[Keys.THEME_MODE] } ?: AppThemeMode.SYSTEM,
             accentPalette = AccentPalette.entries.firstOrNull { it.name == prefs[Keys.ACCENT_PALETTE] } ?: AccentPalette.EMERALD,
@@ -84,6 +88,10 @@ class PreferencesRepository(private val context: Context) {
             it[Keys.LAST_AYAH] = ayah.coerceIn(1, 286)
             it[Keys.LAST_PAGE] = page.coerceIn(1, 604)
         }
+    }
+
+    suspend fun setReadingMode(mode: ReadingMode) {
+        context.dataStore.edit { it[Keys.READING_MODE] = mode.name }
     }
 
     suspend fun setShowTranslation(show: Boolean) {

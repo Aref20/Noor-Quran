@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.audio.AudioPlaybackState
+import com.example.audio.PackDownloadProgress
 import com.example.audio.SleepTimerOption
 import com.example.audio.SurahDownloadProgress
 import com.example.data.local.AppThemeMode
@@ -76,6 +77,7 @@ import com.example.data.local.AudioDownloadEntity
 import com.example.data.local.AyahDisplayItem
 import com.example.data.local.BookmarkCollectionEntity
 import com.example.data.local.QuranArabicFont
+import com.example.data.local.ReadingMode
 import com.example.data.local.SurahEntity
 import com.example.data.local.UserPreferences
 import com.example.ui.i18n.LocalAppStrings
@@ -95,6 +97,12 @@ fun ReaderScreen(
     playbackState: AudioPlaybackState,
     audioDownloads: List<AudioDownloadEntity>,
     activeAudioDownloads: Map<String, SurahDownloadProgress>,
+    activePackDownload: PackDownloadProgress?,
+    mushafRefreshKey: Int,
+    loadMushafPageItems: suspend (Int) -> List<AyahDisplayItem>,
+    resolvePageForGlobalAyah: suspend (Int) -> Int?,
+    isSurahBundledOffline: (String, Int, Int) -> Boolean,
+    bundledAyahCount: (String) -> Int,
     openNavigatorTabRequest: Int?,
     onNavigatorHandled: () -> Unit,
     onSelectSurah: (Int, Int) -> Unit,
@@ -103,6 +111,7 @@ fun ReaderScreen(
     onSelectPage: (Int) -> Unit,
     onJumpReference: (String) -> Boolean,
     onPositionChanged: (Int, Int, Int) -> Unit,
+    onSetReadingMode: (ReadingMode) -> Unit,
     onToggleTranslation: () -> Unit,
     onPlayFromVerse: (Int, Int, Int?, Int?) -> Unit,
     onTogglePause: () -> Unit,
@@ -111,6 +120,9 @@ fun ReaderScreen(
     onSetRepeatCount: (Int) -> Unit,
     onSetSleepTimer: (SleepTimerOption) -> Unit,
     onDownloadSurahAudio: (Int) -> Unit,
+    onDownloadJuzAmmaPack: () -> Unit,
+    onDownloadFullQuranPack: () -> Unit,
+    onCancelPackDownload: () -> Unit,
     onDeleteSurahAudio: (String, Int) -> Unit,
     onToggleBookmark: (AyahDisplayItem, String) -> Unit,
     onSaveNote: (AyahDisplayItem, String) -> Unit,
@@ -184,12 +196,25 @@ fun ReaderScreen(
 
     val currentDownloadKey = "${preferences.selectedReciterId}:${target.surahNumber}"
     val downloadProgress = activeAudioDownloads[currentDownloadKey]
-    val isCurrentSurahDownloaded = remember(audioDownloads, preferences.selectedReciterId, target.surahNumber) {
-        audioDownloads.any {
+    val isCurrentSurahBundled = remember(preferences.selectedReciterId, currentSurah) {
+        currentSurah != null && isSurahBundledOffline(
+            preferences.selectedReciterId,
+            currentSurah.number,
+            currentSurah.ayahCount
+        )
+    }
+    val isCurrentSurahDownloaded = remember(audioDownloads, preferences.selectedReciterId, target.surahNumber, isCurrentSurahBundled) {
+        isCurrentSurahBundled || audioDownloads.any {
             it.reciterId == preferences.selectedReciterId &&
                 it.surahNumber == target.surahNumber &&
                 it.completed
         }
+    }
+    var visibleMushafPage by remember(target.pageNumber) { mutableStateOf(target.pageNumber) }
+    var visibleMushafSurah by remember(target.surahNumber) { mutableStateOf(target.surahNumber) }
+    val headerSurah = remember(surahs, preferences.readingMode, visibleMushafSurah, target.surahNumber) {
+        val num = if (preferences.readingMode == ReadingMode.MUSHAF_PAGE) visibleMushafSurah else target.surahNumber
+        surahs.firstOrNull { it.number == num }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -221,7 +246,7 @@ fun ReaderScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = currentSurah?.let {
+                                text = headerSurah?.let {
                                     val name = if (strings.isArabic) it.nameArabic else it.nameEnglish
                                     "${it.number}. $name"
                                 } ?: "${strings.surahs} ${target.surahNumber}",
@@ -230,8 +255,13 @@ fun ReaderScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             val firstAyah = ayahItems.firstOrNull()?.ayah
+                            val shownPage = if (preferences.readingMode == ReadingMode.MUSHAF_PAGE) {
+                                visibleMushafPage
+                            } else {
+                                firstAyah?.page ?: currentSurah?.startPage ?: 1
+                            }
                             Text(
-                                text = "${strings.juz} ${firstAyah?.juz ?: currentSurah?.startJuz ?: 1} • ${strings.page} ${firstAyah?.page ?: currentSurah?.startPage ?: 1}",
+                                text = "${strings.juz} ${firstAyah?.juz ?: headerSurah?.startJuz ?: 1} • ${strings.page} $shownPage",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -276,7 +306,60 @@ fun ReaderScreen(
             }
         }
 
-        Box(
+        // Multiple Reading Modes Switcher (Full Page Mushaf / Verse-by-Verse / Continuous Flow)
+        ReadingModeSwitcherBar(
+            selectedMode = preferences.readingMode,
+            onSelectMode = onSetReadingMode
+        )
+
+        when (preferences.readingMode) {
+            ReadingMode.MUSHAF_PAGE -> {
+                FullPageMushafPager(
+                    initialPage = target.pageNumber,
+                    requestToken = target.requestToken,
+                    bismillahText = bismillahText,
+                    surahs = surahs,
+                    preferences = preferences,
+                    playbackState = playbackState,
+                    refreshKey = mushafRefreshKey,
+                    loadPageItems = loadMushafPageItems,
+                    resolvePageForGlobalAyah = resolvePageForGlobalAyah,
+                    onPageChanged = { page, s, a ->
+                        visibleMushafPage = page
+                        visibleMushafSurah = s
+                        onPositionChanged(s, a, page)
+                    },
+                    onPlayFromVerse = { s, a -> onPlayFromVerse(s, a, null, null) },
+                    onTogglePause = onTogglePause,
+                    onToggleBookmark = onToggleBookmark,
+                    onOpenVerseSheet = { activeVerseForSheet = it },
+                    onLogPageRead = {
+                        onLogSurahRead(15)
+                        onShowToast(strings.loggedReadingToast)
+                    }
+                )
+            }
+
+            ReadingMode.CONTINUOUS_FLOW -> {
+                ContinuousFlowSurahView(
+                    surah = currentSurah,
+                    bismillahText = bismillahText,
+                    ayahItems = ayahItems,
+                    preferences = preferences,
+                    playbackState = playbackState,
+                    onSelectSurah = onSelectSurah,
+                    onPlayFromVerse = { s, a -> onPlayFromVerse(s, a, null, null) },
+                    onTogglePause = onTogglePause,
+                    onToggleBookmark = onToggleBookmark,
+                    onOpenVerseSheet = { activeVerseForSheet = it },
+                    onLogSurahRead = {
+                        onLogSurahRead(currentSurah?.ayahCount ?: 15)
+                        onShowToast(strings.loggedReadingToast)
+                    }
+                )
+            }
+
+            ReadingMode.VERSE_CARDS -> Box(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.TopCenter
         ) {
@@ -503,6 +586,7 @@ fun ReaderScreen(
                 }
             }
         }
+        }
     }
 
     // Modal Sheets
@@ -522,20 +606,26 @@ fun ReaderScreen(
 
     if (showAudioSheet) {
         AudioControlsSheet(
-            surah = currentSurah,
+            surah = headerSurah,
             playbackState = playbackState,
             selectedReciterId = preferences.selectedReciterId,
+            isCurrentSurahBundled = isCurrentSurahBundled,
             isCurrentSurahDownloaded = isCurrentSurahDownloaded,
             downloadProgress = downloadProgress,
+            activePackDownload = activePackDownload,
+            bundledAyahCount = bundledAyahCount,
             onSelectReciter = onSelectReciter,
             onSetSpeed = onSetSpeed,
             onSetRepeatCount = onSetRepeatCount,
             onPlayRange = { start, end ->
-                onPlayFromVerse(target.surahNumber, start, start, end)
+                onPlayFromVerse(headerSurah?.number ?: target.surahNumber, start, start, end)
             },
             onSetSleepTimer = onSetSleepTimer,
-            onDownloadSurah = { onDownloadSurahAudio(target.surahNumber) },
-            onDeleteSurahAudio = { onDeleteSurahAudio(preferences.selectedReciterId, target.surahNumber) },
+            onDownloadSurah = { onDownloadSurahAudio(headerSurah?.number ?: target.surahNumber) },
+            onDownloadJuzAmmaPack = onDownloadJuzAmmaPack,
+            onDownloadFullQuranPack = onDownloadFullQuranPack,
+            onCancelPackDownload = onCancelPackDownload,
+            onDeleteSurahAudio = { onDeleteSurahAudio(preferences.selectedReciterId, headerSurah?.number ?: target.surahNumber) },
             onDismiss = { showAudioSheet = false }
         )
     }
@@ -543,6 +633,7 @@ fun ReaderScreen(
     if (showReadabilitySheet) {
         QuickReadabilitySheet(
             preferences = preferences,
+            onSetReadingMode = onSetReadingMode,
             onSetThemeMode = onSetThemeMode,
             onSetArabicFont = onSetArabicFont,
             onSetArabicSize = onSetArabicSize,

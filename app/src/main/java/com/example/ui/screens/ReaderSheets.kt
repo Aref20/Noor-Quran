@@ -64,12 +64,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.audio.AudioPlaybackState
+import com.example.audio.PackDownloadProgress
 import com.example.audio.SleepTimerOption
 import com.example.audio.SurahDownloadProgress
 import com.example.data.local.AppThemeMode
 import com.example.data.local.AyahDisplayItem
 import com.example.data.local.BookmarkCollectionEntity
 import com.example.data.local.QuranArabicFont
+import com.example.data.local.ReadingMode
 import com.example.data.local.SurahEntity
 import com.example.data.local.UserPreferences
 import com.example.data.remote.ReciterCatalog
@@ -418,14 +420,20 @@ fun AudioControlsSheet(
     surah: SurahEntity?,
     playbackState: AudioPlaybackState,
     selectedReciterId: String,
+    isCurrentSurahBundled: Boolean,
     isCurrentSurahDownloaded: Boolean,
     downloadProgress: SurahDownloadProgress?,
+    activePackDownload: PackDownloadProgress?,
+    bundledAyahCount: (String) -> Int,
     onSelectReciter: (String) -> Unit,
     onSetSpeed: (Float) -> Unit,
     onSetRepeatCount: (Int) -> Unit,
     onPlayRange: (Int, Int) -> Unit,
     onSetSleepTimer: (SleepTimerOption) -> Unit,
     onDownloadSurah: () -> Unit,
+    onDownloadJuzAmmaPack: () -> Unit,
+    onDownloadFullQuranPack: () -> Unit,
+    onCancelPackDownload: () -> Unit,
     onDeleteSurahAudio: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -466,11 +474,12 @@ fun AudioControlsSheet(
                                 Text(
                                     text = when {
                                         downloadProgress != null -> "${strings.downloading} ${downloadProgress.downloaded}/${downloadProgress.total}"
+                                        isCurrentSurahBundled -> strings.preinstalledOffline
                                         isCurrentSurahDownloaded -> strings.downloadedOffline
                                         else -> strings.downloadSurah
                                     },
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (isCurrentSurahDownloaded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             if (isCurrentSurahDownloaded) {
@@ -480,8 +489,10 @@ fun AudioControlsSheet(
                                         contentDescription = strings.downloadedOffline,
                                         tint = MaterialTheme.colorScheme.primary
                                     )
-                                    IconButton(onClick = onDeleteSurahAudio) {
-                                        Icon(Icons.Rounded.Delete, contentDescription = strings.deleteAudio)
+                                    if (!isCurrentSurahBundled) {
+                                        IconButton(onClick = onDeleteSurahAudio) {
+                                            Icon(Icons.Rounded.Delete, contentDescription = strings.deleteAudio)
+                                        }
                                     }
                                 }
                             } else {
@@ -507,11 +518,12 @@ fun AudioControlsSheet(
                 }
             }
 
-            // Reciter Selector
+            // Reciter Selector (all 6 include built-in offline audio)
             Text(strings.reciter, style = MaterialTheme.typography.titleSmall)
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 ReciterCatalog.allReciters.forEach { reciter ->
                     val selected = reciter.id == selectedReciterId
+                    val bundledCount = bundledAyahCount(reciter.id)
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -528,19 +540,70 @@ fun AudioControlsSheet(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = if (strings.isArabic) reciter.nameArabic else reciter.nameEnglish,
                                     style = MaterialTheme.typography.titleSmall
                                 )
                                 Text(
-                                    text = "${if (strings.isArabic) reciter.nameEnglish else reciter.nameArabic} • ${reciter.style}",
+                                    text = "${if (strings.isArabic) reciter.nameEnglish else reciter.nameArabic} • ${strings.preinstalledOffline} ($bundledCount)",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             if (selected) {
                                 Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // One-tap Offline Audio Packs for the selected reciter
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (activePackDownload != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${activePackDownload.label}: ${activePackDownload.completedSurahs}/${activePackDownload.totalSurahs}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            OutlinedButton(onClick = onCancelPackDownload) {
+                                Text(strings.cancelDownload)
+                            }
+                        }
+                        LinearProgressIndicator(
+                            progress = {
+                                if (activePackDownload.totalSurahs > 0) {
+                                    activePackDownload.completedSurahs.toFloat() / activePackDownload.totalSurahs.toFloat()
+                                } else 0f
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = onDownloadJuzAmmaPack,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(strings.downloadJuzAmma, style = MaterialTheme.typography.labelSmall)
+                            }
+                            Button(
+                                onClick = onDownloadFullQuranPack,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(strings.downloadFullQuran, style = MaterialTheme.typography.labelSmall)
                             }
                         }
                     }
@@ -648,6 +711,7 @@ fun AudioControlsSheet(
 @Composable
 fun QuickReadabilitySheet(
     preferences: UserPreferences,
+    onSetReadingMode: (ReadingMode) -> Unit,
     onSetThemeMode: (AppThemeMode) -> Unit,
     onSetArabicFont: (QuranArabicFont) -> Unit,
     onSetArabicSize: (Int) -> Unit,
@@ -659,11 +723,28 @@ fun QuickReadabilitySheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(strings.readabilityTitle, style = MaterialTheme.typography.headlineSmall)
+
+            Text(strings.readingModeTitle, style = MaterialTheme.typography.titleSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    ReadingMode.MUSHAF_PAGE to strings.modeMushafPage,
+                    ReadingMode.VERSE_CARDS to strings.modeVerseCards,
+                    ReadingMode.CONTINUOUS_FLOW to strings.modeContinuousFlow
+                ).forEach { (mode, label) ->
+                    FilterChip(
+                        selected = preferences.readingMode == mode,
+                        onClick = { onSetReadingMode(mode) },
+                        label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
 
             Text(strings.themeTitle, style = MaterialTheme.typography.titleSmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

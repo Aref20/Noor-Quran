@@ -29,6 +29,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONObject
 import java.io.File
 import java.util.Locale
 
@@ -67,6 +68,14 @@ data class SurahDownloadProgress(
     val total: Int
 )
 
+data class PackDownloadProgress(
+    val reciterId: String,
+    val label: String,
+    val currentSurahNumber: Int,
+    val completedSurahs: Int,
+    val totalSurahs: Int
+)
+
 class QuranAudioController(
     private val context: Context,
     private val dao: QuranDao,
@@ -85,7 +94,47 @@ class QuranAudioController(
     private val _activeDownloads = MutableStateFlow<Map<String, SurahDownloadProgress>>(emptyMap())
     val activeDownloads: StateFlow<Map<String, SurahDownloadProgress>> = _activeDownloads.asStateFlow()
 
+    private val _activePackDownload = MutableStateFlow<PackDownloadProgress?>(null)
+    val activePackDownload: StateFlow<PackDownloadProgress?> = _activePackDownload.asStateFlow()
+
     private val downloadJobs = mutableMapOf<String, Job>()
+    private var packDownloadJob: Job? = null
+
+    private val bundledManifest: Map<String, Set<String>> by lazy {
+        runCatching {
+            val raw = context.assets.open("offline_audio/manifest.json").bufferedReader().use { it.readText() }
+            val json = JSONObject(raw)
+            val map = HashMap<String, Set<String>>()
+            val keys = json.keys()
+            while (keys.hasNext()) {
+                val reciterId = keys.next()
+                val arr = json.getJSONArray(reciterId)
+                val set = HashSet<String>(arr.length())
+                for (i in 0 until arr.length()) {
+                    set.add(arr.getString(i))
+                }
+                map[reciterId] = set
+            }
+            map
+        }.getOrDefault(emptyMap())
+    }
+
+    fun isAyahBundledOffline(reciterId: String, surahNumber: Int, ayahNumber: Int): Boolean {
+        val fname = String.format(Locale.US, "%03d%03d.mp3", surahNumber, ayahNumber)
+        return bundledManifest[reciterId]?.contains(fname) == true
+    }
+
+    fun isSurahBundledOffline(reciterId: String, surahNumber: Int, ayahCount: Int): Boolean {
+        if (ayahCount <= 0) return false
+        val set = bundledManifest[reciterId] ?: return false
+        for (a in 1..ayahCount) {
+            val fname = String.format(Locale.US, "%03d%03d.mp3", surahNumber, a)
+            if (fname !in set) return false
+        }
+        return true
+    }
+
+    fun bundledAyahCount(reciterId: String): Int = bundledManifest[reciterId]?.size ?: 0
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -220,10 +269,12 @@ class QuranAudioController(
 
         val items = filtered.map { ayah ->
             val localFile = getLocalAudioFile(reciter.id, ayah.surahNumber, ayah.ayahNumber)
-            val uri = if (localFile.exists() && localFile.length() > 0L) {
-                Uri.fromFile(localFile)
-            } else {
-                Uri.parse(reciter.ayahAudioUrl(ayah.surahNumber, ayah.ayahNumber))
+            val fileName = String.format(Locale.US, "%03d%03d.mp3", ayah.surahNumber, ayah.ayahNumber)
+            val uri = when {
+                localFile.exists() && localFile.length() > 0L -> Uri.fromFile(localFile)
+                isAyahBundledOffline(reciter.id, ayah.surahNumber, ayah.ayahNumber) ->
+                    Uri.parse("asset:///offline_audio/${reciter.id}/$fileName")
+                else -> Uri.parse(reciter.ayahAudioUrl(ayah.surahNumber, ayah.ayahNumber))
             }
             val extras = Bundle().apply {
                 putInt("surah", ayah.surahNumber)
@@ -437,6 +488,89 @@ class QuranAudioController(
                 downloadJobs.remove(key)
             }
         }
+    }
+
+    fun downloadSurahPack(reciterId: String, surahNumbers: List<Int>, label: String) {
+        if (packDownloadJob?.isActive == true) return
+        val reciter = ReciterCatalog.byId(reciterId)
+        val targets = surahNumbers.distinct().filter { it in 1..114 }
+        if (targets.isEmpty()) return
+
+        packDownloadJob = scope.launch(Dispatchers.IO) {
+            try {
+                var doneCount = 0
+                for (surahNum in targets) {
+                    _activePackDownload.value = PackDownloadProgress(
+                        reciterId = reciter.id,
+                        label = label,
+                        currentSurahNumber = surahNum,
+                        completedSurahs = doneCount,
+                        totalSurahs = targets.size
+                    )
+                    val ayahs = dao.getAyahsBySurahOnce(surahNum)
+                    if (ayahs.isEmpty()) {
+                        doneCount++
+                        continue
+                    }
+                    // Skip if all ayahs are already pre-installed in APK assets
+                    if (isSurahBundledOffline(reciter.id, surahNum, ayahs.size)) {
+                        doneCount++
+                        continue
+                    }
+
+                    val targetDir = File(context.filesDir, "audio/${reciter.id}/$surahNum")
+                    targetDir.mkdirs()
+                    var downloaded = 0
+                    var totalBytes = 0L
+
+                    for (ayah in ayahs) {
+                        val file = getLocalAudioFile(reciter.id, surahNum, ayah.ayahNumber)
+                        if (!file.exists() || file.length() == 0L) {
+                            if (!isAyahBundledOffline(reciter.id, surahNum, ayah.ayahNumber)) {
+                                val req = Request.Builder()
+                                    .url(reciter.ayahAudioUrl(surahNum, ayah.ayahNumber))
+                                    .build()
+                                okHttpClient.newCall(req).execute().use { resp ->
+                                    if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                                    val bytes = resp.body?.bytes() ?: error("Empty body")
+                                    file.writeBytes(bytes)
+                                }
+                            }
+                        }
+                        totalBytes += file.length()
+                        downloaded++
+                    }
+
+                    dao.insertAudioDownload(
+                        AudioDownloadEntity(
+                            reciterId = reciter.id,
+                            surahNumber = surahNum,
+                            downloadedAyahs = ayahs.size,
+                            totalAyahs = ayahs.size,
+                            completed = true,
+                            sizeBytes = totalBytes,
+                            updatedAtMillis = System.currentTimeMillis()
+                        )
+                    )
+                    doneCount++
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _playbackState.update {
+                    it.copy(errorMessage = "Download paused: ${e.localizedMessage ?: "Network unavailable"}")
+                }
+            } finally {
+                _activePackDownload.value = null
+                packDownloadJob = null
+            }
+        }
+    }
+
+    fun cancelPackDownload() {
+        packDownloadJob?.cancel()
+        packDownloadJob = null
+        _activePackDownload.value = null
     }
 
     suspend fun deleteSurahAudio(reciterId: String, surahNumber: Int) = withContext(Dispatchers.IO) {

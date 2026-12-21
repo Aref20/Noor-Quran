@@ -118,7 +118,19 @@ data class AppStrings(
     val signedInAs: String,
     val offlineReadyBadge: String,
     val widgetTipTitle: String,
-    val widgetTipBody: String
+    val widgetTipBody: String,
+    val readingModeTitle: String,
+    val modeMushafPage: String,
+    val modeVerseCards: String,
+    val modeContinuousFlow: String,
+    val preinstalledOffline: String,
+    val offlineRecitersTitle: String,
+    val offlineRecitersSubtitle: String,
+    val downloadJuzAmma: String,
+    val downloadFullQuran: String,
+    val cancelDownload: String,
+    val tapVerseHint: String,
+    val pageOf604: String
 )
 
 val EnglishStrings = AppStrings(
@@ -237,7 +249,19 @@ val EnglishStrings = AppStrings(
     signedInAs = "Signed in as",
     offlineReadyBadge = "Full Quran Offline",
     widgetTipTitle = "Home & Lock Screen Widget",
-    widgetTipBody = "Add the Noor Daily Verse widget from your Android widget picker to reflect on a new verse each day."
+    widgetTipBody = "Add the Noor Daily Verse widget from your Android widget picker to reflect on a new verse each day.",
+    readingModeTitle = "Reading Mode",
+    modeMushafPage = "Full Page",
+    modeVerseCards = "Verse by Verse",
+    modeContinuousFlow = "Continuous Flow",
+    preinstalledOffline = "Pre-installed Offline",
+    offlineRecitersTitle = "Offline Reciters & Audio Packs",
+    offlineRecitersSubtitle = "All 6 reciters include built-in offline Surahs with no internet needed. Download Juz Amma or the complete 114-Surah Mushaf anytime.",
+    downloadJuzAmma = "Download Juz Amma",
+    downloadFullQuran = "Download Full Quran (114)",
+    cancelDownload = "Stop",
+    tapVerseHint = "Tap any verse to play, bookmark, or view translation",
+    pageOf604 = "of 604"
 )
 
 val ArabicStrings = AppStrings(
@@ -356,7 +380,19 @@ val ArabicStrings = AppStrings(
     signedInAs = "مسجل الدخول باسم",
     offlineReadyBadge = "المصحف الكامل بدون إنترنت",
     widgetTipTitle = "ودجت الشاشة الرئيسية والقفل",
-    widgetTipBody = "أضف ودجت «آية اليوم» من قائمة الودجات في جهازك للتأمل في آية جديدة كل يوم."
+    widgetTipBody = "أضف ودجت «آية اليوم» من قائمة الودجات في جهازك للتأمل في آية جديدة كل يوم.",
+    readingModeTitle = "طريقة القراءة",
+    modeMushafPage = "صفحة كاملة",
+    modeVerseCards = "آية بآية",
+    modeContinuousFlow = "قراءة متصلة",
+    preinstalledOffline = "مثبّت بدون إنترنت",
+    offlineRecitersTitle = "القرّاء المثبّتون وحزم التلاوة بدون إنترنت",
+    offlineRecitersSubtitle = "جميع القرّاء الستة يعملون مباشرة بدون إنترنت للسور المثبّتة مسبقاً، ويمكنك تحميل جزء عمّ أو المصحف الكامل بضغطة واحدة.",
+    downloadJuzAmma = "تحميل جزء عمّ",
+    downloadFullQuran = "تحميل المصحف كاملاً (114)",
+    cancelDownload = "إيقاف",
+    tapVerseHint = "اضغط على أي آية للتلاوة أو الحفظ أو عرض الترجمة",
+    pageOf604 = "من 604"
 )
 
 fun stringsForLanguage(code: String): AppStrings =

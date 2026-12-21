@@ -48,6 +48,9 @@ interface QuranDao {
     @Query("SELECT * FROM ayahs WHERE page = :page ORDER BY globalNumber ASC")
     fun observeAyahsByPage(page: Int): Flow<List<AyahEntity>>
 
+    @Query("SELECT * FROM ayahs WHERE page = :page ORDER BY globalNumber ASC")
+    suspend fun getAyahsByPageOnce(page: Int): List<AyahEntity>
+
     @Query("SELECT * FROM ayahs WHERE page = :page ORDER BY globalNumber ASC LIMIT 1")
     suspend fun getFirstAyahOfPage(page: Int): AyahEntity?
 
@@ -93,6 +96,9 @@ interface QuranDao {
 
     @Query("SELECT * FROM ayah_translations WHERE globalNumber IN (:globalNumbers) AND editionId IN (SELECT id FROM translation_editions WHERE enabled = 1 AND downloaded = 1)")
     fun observeEnabledTranslationsForGlobals(globalNumbers: List<Int>): Flow<List<AyahTranslationEntity>>
+
+    @Query("SELECT * FROM ayah_translations WHERE globalNumber IN (:globalNumbers) AND editionId IN (SELECT id FROM translation_editions WHERE enabled = 1 AND downloaded = 1)")
+    suspend fun getEnabledTranslationsForGlobalsOnce(globalNumbers: List<Int>): List<AyahTranslationEntity>
 
     @Query("SELECT * FROM ayah_translations WHERE globalNumber = :globalNumber AND editionId = :editionId LIMIT 1")
     suspend fun getTranslationForAyah(globalNumber: Int, editionId: String): AyahTranslationEntity?

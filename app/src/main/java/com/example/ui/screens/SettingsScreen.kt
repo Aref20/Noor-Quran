@@ -37,6 +37,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
@@ -58,10 +59,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import com.example.audio.PackDownloadProgress
 import com.example.data.cloud.GoogleAuthHelper
 import com.example.data.local.AccentPalette
 import com.example.data.local.AppThemeMode
+import com.example.data.local.AudioDownloadEntity
 import com.example.data.local.QuranArabicFont
+import com.example.data.local.ReadingMode
 import com.example.data.local.TranslationEditionEntity
 import com.example.data.local.UserPreferences
 import com.example.data.remote.ReciterCatalog
@@ -76,8 +80,12 @@ fun SettingsScreen(
     preferences: UserPreferences,
     translationEditions: List<TranslationEditionEntity>,
     downloadingEditions: Set<String>,
+    audioDownloads: List<AudioDownloadEntity>,
+    activePackDownload: PackDownloadProgress?,
+    bundledAyahCount: (String) -> Int,
     currentUser: FirebaseUser?,
     cloudSyncState: CloudSyncUiState,
+    onSetReadingMode: (ReadingMode) -> Unit,
     onSetThemeMode: (AppThemeMode) -> Unit,
     onSetAccentPalette: (AccentPalette) -> Unit,
     onSetArabicFont: (QuranArabicFont) -> Unit,
@@ -85,6 +93,9 @@ fun SettingsScreen(
     onSetTranslationSize: (Int) -> Unit,
     onSetUiLanguage: (String) -> Unit,
     onSelectReciter: (String) -> Unit,
+    onDownloadJuzAmmaPack: (String) -> Unit,
+    onDownloadFullQuranPack: (String) -> Unit,
+    onCancelPackDownload: () -> Unit,
     onToggleTranslationEdition: (String, Boolean) -> Unit,
     onDownloadTranslationEdition: (TranslationEditionEntity) -> Unit,
     onDeleteTranslationEdition: (TranslationEditionEntity) -> Unit,
@@ -191,6 +202,23 @@ fun SettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         Text(strings.readabilityTitle, style = MaterialTheme.typography.titleMedium)
+
+                        // Reading Mode Preference
+                        Text(strings.readingModeTitle, style = MaterialTheme.typography.titleSmall)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(
+                                ReadingMode.MUSHAF_PAGE to strings.modeMushafPage,
+                                ReadingMode.VERSE_CARDS to strings.modeVerseCards,
+                                ReadingMode.CONTINUOUS_FLOW to strings.modeContinuousFlow
+                            ).forEach { (mode, label) ->
+                                FilterChip(
+                                    selected = preferences.readingMode == mode,
+                                    onClick = { onSetReadingMode(mode) },
+                                    label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
 
                         // Theme Mode
                         Text(strings.themeTitle, style = MaterialTheme.typography.titleSmall)
@@ -342,7 +370,7 @@ fun SettingsScreen(
                 }
             }
 
-            // 5. Default Reciter Selector
+            // 5. Offline Reciters & Audio Packs Manager
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -352,17 +380,103 @@ fun SettingsScreen(
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text(strings.reciter, style = MaterialTheme.typography.titleMedium)
+                        Text(strings.offlineRecitersTitle, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = strings.offlineRecitersSubtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
                         ReciterCatalog.allReciters.forEach { reciter ->
                             val selected = preferences.selectedReciterId == reciter.id
-                            FilterChip(
-                                selected = selected,
-                                onClick = { onSelectReciter(reciter.id) },
-                                label = { Text("${reciter.nameEnglish}  •  ${reciter.nameArabic}") },
+                            val bundled = bundledAyahCount(reciter.id)
+                            val downloadedSurahs = audioDownloads.count { it.reciterId == reciter.id && it.completed }
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { onSelectReciter(reciter.id) },
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (selected) MaterialTheme.colorScheme.primary else noorColors.cardBorder
+                                )
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = if (strings.isArabic) reciter.nameArabic else reciter.nameEnglish,
+                                            style = MaterialTheme.typography.titleSmall
+                                        )
+                                        Text(
+                                            text = buildString {
+                                                append(strings.preinstalledOffline)
+                                                append(" ($bundled)")
+                                                if (downloadedSurahs > 0) {
+                                                    append(" • +$downloadedSurahs ${strings.surahs}")
+                                                }
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    if (selected) {
+                                        Icon(
+                                            Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (activePackDownload != null) {
+                            Spacer(Modifier.height(4.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "${activePackDownload.label}: ${activePackDownload.completedSurahs}/${activePackDownload.totalSurahs}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                OutlinedButton(onClick = onCancelPackDownload) {
+                                    Text(strings.cancelDownload)
+                                }
+                            }
+                            LinearProgressIndicator(
+                                progress = {
+                                    if (activePackDownload.totalSurahs > 0) {
+                                        activePackDownload.completedSurahs.toFloat() / activePackDownload.totalSurahs.toFloat()
+                                    } else 0f
+                                },
                                 modifier = Modifier.fillMaxWidth()
                             )
+                        } else {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = { onDownloadJuzAmmaPack(preferences.selectedReciterId) },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(strings.downloadJuzAmma, style = MaterialTheme.typography.labelSmall)
+                                }
+                                Button(
+                                    onClick = { onDownloadFullQuranPack(preferences.selectedReciterId) },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(strings.downloadFullQuran, style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
                         }
                     }
                 }

@@ -266,6 +266,7 @@ private fun NoorMainShell(
     val downloadingEditions by viewModel.downloadingEditions.collectAsStateWithLifecycle()
     val audioDownloads by viewModel.audioDownloads.collectAsStateWithLifecycle()
     val activeAudioDownloads by viewModel.activeAudioDownloads.collectAsStateWithLifecycle()
+    val activePackDownload by viewModel.activePackDownload.collectAsStateWithLifecycle()
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
     val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
     val cloudSyncState by viewModel.cloudSyncState.collectAsStateWithLifecycle()
@@ -440,6 +441,14 @@ private fun NoorMainShell(
                     }
 
                     composable<ReaderRoute> {
+                        val mushafRefreshKey = remember(
+                            bookmarks.size,
+                            notes.size,
+                            translationEditions,
+                            preferences.showTranslation
+                        ) {
+                            bookmarks.hashCode() * 31 + notes.hashCode() * 17 + translationEditions.hashCode()
+                        }
                         ReaderScreen(
                             target = readerTarget,
                             bismillahText = bismillahText,
@@ -450,6 +459,12 @@ private fun NoorMainShell(
                             playbackState = playbackState,
                             audioDownloads = audioDownloads,
                             activeAudioDownloads = activeAudioDownloads,
+                            activePackDownload = activePackDownload,
+                            mushafRefreshKey = mushafRefreshKey,
+                            loadMushafPageItems = { page -> viewModel.loadMushafPageItems(page) },
+                            resolvePageForGlobalAyah = { global -> viewModel.getPageForGlobalAyah(global) },
+                            isSurahBundledOffline = { r, s, c -> viewModel.isSurahBundledOffline(r, s, c) },
+                            bundledAyahCount = { r -> viewModel.bundledAyahCount(r) },
                             openNavigatorTabRequest = pendingNavigatorTab,
                             onNavigatorHandled = { pendingNavigatorTab = null },
                             onSelectSurah = { s, a -> viewModel.openSurahAyah(s, a) },
@@ -458,6 +473,7 @@ private fun NoorMainShell(
                             onSelectPage = { viewModel.openPage(it) },
                             onJumpReference = { viewModel.jumpToReferenceString(it) },
                             onPositionChanged = { s, a, p -> viewModel.updateLastReadPosition(s, a, p) },
+                            onSetReadingMode = { viewModel.setReadingMode(it) },
                             onToggleTranslation = { viewModel.toggleShowTranslation() },
                             onPlayFromVerse = { s, a, rs, re -> viewModel.playFromVerse(s, a, rs, re) },
                             onTogglePause = { viewModel.audioController.togglePlayPause() },
@@ -466,6 +482,9 @@ private fun NoorMainShell(
                             onSetRepeatCount = { viewModel.setRepeatAyahCount(it) },
                             onSetSleepTimer = { viewModel.setSleepTimer(it) },
                             onDownloadSurahAudio = { viewModel.downloadSurahAudio(it) },
+                            onDownloadJuzAmmaPack = { viewModel.downloadJuzAmmaPack() },
+                            onDownloadFullQuranPack = { viewModel.downloadFullQuranPack() },
+                            onCancelPackDownload = { viewModel.cancelPackDownload() },
                             onDeleteSurahAudio = { recId, s -> viewModel.deleteSurahAudio(recId, s) },
                             onToggleBookmark = { item, col -> viewModel.toggleBookmark(item.ayah, col) },
                             onSaveNote = { item, text -> viewModel.saveVerseNote(item.ayah, text) },
@@ -537,8 +556,12 @@ private fun NoorMainShell(
                             preferences = preferences,
                             translationEditions = translationEditions,
                             downloadingEditions = downloadingEditions,
+                            audioDownloads = audioDownloads,
+                            activePackDownload = activePackDownload,
+                            bundledAyahCount = { r -> viewModel.bundledAyahCount(r) },
                             currentUser = currentUser,
                             cloudSyncState = cloudSyncState,
+                            onSetReadingMode = { viewModel.setReadingMode(it) },
                             onSetThemeMode = { viewModel.setThemeMode(it) },
                             onSetAccentPalette = { viewModel.setAccentPalette(it) },
                             onSetArabicFont = { viewModel.setArabicFont(it) },
@@ -546,6 +569,9 @@ private fun NoorMainShell(
                             onSetTranslationSize = { viewModel.setTranslationFontSize(it) },
                             onSetUiLanguage = { viewModel.setUiLanguage(it) },
                             onSelectReciter = { viewModel.selectReciter(it) },
+                            onDownloadJuzAmmaPack = { viewModel.downloadJuzAmmaPack(it) },
+                            onDownloadFullQuranPack = { viewModel.downloadFullQuranPack(it) },
+                            onCancelPackDownload = { viewModel.cancelPackDownload() },
                             onToggleTranslationEdition = { id, en -> viewModel.toggleTranslationEdition(id, en) },
                             onDownloadTranslationEdition = { viewModel.downloadTranslationEdition(it) },
                             onDeleteTranslationEdition = { viewModel.deleteTranslationEdition(it) },
