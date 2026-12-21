@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">نور القرآن</string>
+    <string name="daily_verse_title">آية اليوم</string>
+    <string name="widget_daily_verse_label">آية اليوم - نور</string>
+    <string name="widget_daily_verse_description">تعرض آية قرآنية يومية مع ترجمتها على الشاشة الرئيسية أو شاشة القفل.</string>
+    <string name="reminder_channel_name">تذكير القراءة اليومي</string>
+    <string name="reminder_channel_desc">تذكيرات يومية لطيفة لوردك القرآني.</string>
+    <string name="reminder_notification_title">لحظة سكينة مع القرآن الكريم</string>
+    <string name="reminder_notification_body">خصّص بضع دقائق هادئة اليوم للتلاوة والتدبر.</string>
+</resources>

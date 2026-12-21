@@ -1,0 +1,282 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL PRIMITIVE HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- ENTITY VALIDATION BLUEPRINTS ---
+    function isValidUserSyncProfile(data, userId) {
+      return data.userId == userId &&
+        data.userId == request.auth.uid &&
+        (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 100)) &&
+        data.lastSurah is int && data.lastSurah >= 1 && data.lastSurah <= 114 &&
+        data.lastAyah is int && data.lastAyah >= 1 && data.lastAyah <= 286 &&
+        data.lastPage is int && data.lastPage >= 1 && data.lastPage <= 604 &&
+        data.themeMode in ['SYSTEM', 'LIGHT', 'SEPIA', 'DARK'] &&
+        data.accentPalette in ['EMERALD', 'SAPPHIRE', 'GOLD', 'TERRACOTTA', 'PLUM'] &&
+        data.arabicFont in ['AMIRI_QURAN', 'SCHEHERAZADE', 'NOTO_NASKH'] &&
+        data.arabicFontSize is int && data.arabicFontSize >= 18 && data.arabicFontSize <= 48 &&
+        data.translationFontSize is int && data.translationFontSize >= 12 && data.translationFontSize <= 28 &&
+        data.uiLanguage in ['en', 'ar'] &&
+        data.selectedReciterId is string && data.selectedReciterId.size() >= 1 && data.selectedReciterId.size() <= 64 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidBookmarkCollection(data, userId) {
+      return data.userId == userId &&
+        data.userId == request.auth.uid &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+        data.colorHex is string && data.colorHex.size() >= 4 && data.colorHex.size() <= 16 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidBookmark(data, userId) {
+      return data.userId == userId &&
+        data.userId == request.auth.uid &&
+        data.surahNumber is int && data.surahNumber >= 1 && data.surahNumber <= 114 &&
+        data.ayahNumber is int && data.ayahNumber >= 1 && data.ayahNumber <= 286 &&
+        data.globalNumber is int && data.globalNumber >= 1 && data.globalNumber <= 6236 &&
+        data.collectionId is string && data.collectionId.size() >= 1 && data.collectionId.size() <= 128 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidVerseNote(data, userId) {
+      return data.userId == userId &&
+        data.userId == request.auth.uid &&
+        data.surahNumber is int && data.surahNumber >= 1 && data.surahNumber <= 114 &&
+        data.ayahNumber is int && data.ayahNumber >= 1 && data.ayahNumber <= 286 &&
+        data.globalNumber is int && data.globalNumber >= 1 && data.globalNumber <= 6236 &&
+        data.content is string && data.content.size() >= 1 && data.content.size() <= 5000 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidJournalEntry(data, userId) {
+      return data.userId == userId &&
+        data.userId == request.auth.uid &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 10000 &&
+        data.moodTag is string && data.moodTag.size() <= 40 &&
+        data.dateEpochDay is int && data.dateEpochDay >= 0 &&
+        data.linkedSurah is int && data.linkedSurah >= 0 && data.linkedSurah <= 114 &&
+        data.linkedAyah is int && data.linkedAyah >= 0 && data.linkedAyah <= 286 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidReadingPlan(data, userId) {
+      return data.userId == userId &&
+        data.userId == request.auth.uid &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+        data.planType in ['KHATM_30', 'JUZ_DAILY', 'RAMADAN', 'CUSTOM_PAGES', 'CUSTOM_VERSES', 'CUSTOM_MINUTES'] &&
+        data.dailyTarget is int && data.dailyTarget >= 1 && data.dailyTarget <= 6236 &&
+        data.totalTarget is int && data.totalTarget >= 1 && data.totalTarget <= 6236 &&
+        data.completedAmount is int && data.completedAmount >= 0 && data.completedAmount <= 6236 &&
+        data.active is bool &&
+        data.startEpochDay is int && data.startEpochDay >= 0 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidReadingLog(data, userId) {
+      return data.userId == userId &&
+        data.userId == request.auth.uid &&
+        data.dateEpochDay is int && data.dateEpochDay >= 0 &&
+        data.pagesRead is int && data.pagesRead >= 0 && data.pagesRead <= 604 &&
+        data.versesRead is int && data.versesRead >= 0 && data.versesRead <= 6236 &&
+        data.minutesRead is int && data.minutesRead >= 0 && data.minutesRead <= 1440 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    // --- USER ROOT PROFILE & PREFERENCES ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        incoming().keys().hasAll([
+          'userId', 'lastSurah', 'lastAyah', 'lastPage', 'themeMode', 'accentPalette',
+          'arabicFont', 'arabicFontSize', 'translationFontSize', 'uiLanguage',
+          'selectedReciterId', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'displayName', 'lastSurah', 'lastAyah', 'lastPage', 'themeMode',
+          'accentPalette', 'arabicFont', 'arabicFontSize', 'translationFontSize',
+          'uiLanguage', 'selectedReciterId', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidUserSyncProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserSyncProfile(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'lastSurah', 'lastAyah', 'lastPage', 'themeMode',
+          'accentPalette', 'arabicFont', 'arabicFontSize', 'translationFontSize',
+          'uiLanguage', 'selectedReciterId', 'updatedAt'
+        ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // --- BOOKMARK COLLECTIONS ---
+      match /collections/{collectionId} {
+        allow get: if isOwner(userId) && isValidId(collectionId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(collectionId) &&
+          incoming().keys().hasAll(['userId', 'name', 'colorHex', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'name', 'colorHex', 'createdAt', 'updatedAt']) &&
+          isValidBookmarkCollection(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(collectionId) &&
+          isValidBookmarkCollection(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'colorHex', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(collectionId);
+      }
+
+      // --- BOOKMARKS ---
+      match /bookmarks/{bookmarkId} {
+        allow get: if isOwner(userId) && isValidId(bookmarkId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(bookmarkId) &&
+          incoming().keys().hasAll(['userId', 'surahNumber', 'ayahNumber', 'globalNumber', 'collectionId', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'surahNumber', 'ayahNumber', 'globalNumber', 'collectionId', 'createdAt', 'updatedAt']) &&
+          isValidBookmark(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(bookmarkId) &&
+          isValidBookmark(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['collectionId', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(bookmarkId);
+      }
+
+      // --- PRIVATE VERSE NOTES ---
+      match /notes/{noteId} {
+        allow get: if isOwner(userId) && isValidId(noteId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(noteId) &&
+          incoming().keys().hasAll(['userId', 'surahNumber', 'ayahNumber', 'globalNumber', 'content', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'surahNumber', 'ayahNumber', 'globalNumber', 'content', 'createdAt', 'updatedAt']) &&
+          isValidVerseNote(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(noteId) &&
+          isValidVerseNote(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['content', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(noteId);
+      }
+
+      // --- REFLECTION JOURNAL ---
+      match /journal/{entryId} {
+        allow get: if isOwner(userId) && isValidId(entryId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(entryId) &&
+          incoming().keys().hasAll(['userId', 'title', 'body', 'moodTag', 'dateEpochDay', 'linkedSurah', 'linkedAyah', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'title', 'body', 'moodTag', 'dateEpochDay', 'linkedSurah', 'linkedAyah', 'createdAt', 'updatedAt']) &&
+          isValidJournalEntry(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(entryId) &&
+          isValidJournalEntry(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'body', 'moodTag', 'dateEpochDay', 'linkedSurah', 'linkedAyah', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(entryId);
+      }
+
+      // --- READING PLANS ---
+      match /plans/{planId} {
+        allow get: if isOwner(userId) && isValidId(planId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(planId) &&
+          incoming().keys().hasAll(['userId', 'title', 'planType', 'dailyTarget', 'totalTarget', 'completedAmount', 'active', 'startEpochDay', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'title', 'planType', 'dailyTarget', 'totalTarget', 'completedAmount', 'active', 'startEpochDay', 'createdAt', 'updatedAt']) &&
+          isValidReadingPlan(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(planId) &&
+          isValidReadingPlan(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'dailyTarget', 'totalTarget', 'completedAmount', 'active', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(planId);
+      }
+
+      // --- DAILY READING LOGS ---
+      match /readingLogs/{logId} {
+        allow get: if isOwner(userId) && isValidId(logId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(logId) &&
+          incoming().keys().hasAll(['userId', 'dateEpochDay', 'pagesRead', 'versesRead', 'minutesRead', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'dateEpochDay', 'pagesRead', 'versesRead', 'minutesRead', 'createdAt', 'updatedAt']) &&
+          isValidReadingLog(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(logId) &&
+          isValidReadingLog(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['pagesRead', 'versesRead', 'minutesRead', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(logId);
+      }
+    }
+  }
+}

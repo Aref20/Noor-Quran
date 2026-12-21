@@ -1,0 +1,6 @@
+{
+  "name": "Noor Quran",
+  "description": "A calm, offline-first Quran reader with Uthmani script, synchronized audio recitation, translations, search, reflection journal, reading plans, home screen widgets, and optional cloud backup.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

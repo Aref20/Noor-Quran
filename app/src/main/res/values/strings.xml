@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">Noor Quran</string>
+    <string name="daily_verse_title">Verse of the Day</string>
+    <string name="widget_daily_verse_label">Noor Daily Verse</string>
+    <string name="widget_daily_verse_description">Displays a calming Quranic verse each day with its translation on your home or lock screen.</string>
+    <string name="reminder_channel_name">Daily Reading Reminders</string>
+    <string name="reminder_channel_desc">Gentle daily reminders for your Quran reading plan.</string>
+    <string name="reminder_notification_title">A quiet moment with the Quran</string>
+    <string name="reminder_notification_body">Take a few peaceful minutes today to read and reflect.</string>
+</resources>

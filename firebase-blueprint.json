@@ -1,0 +1,149 @@
+{
+  "entities": {
+    "UserSyncProfile": {
+      "title": "UserSyncProfile",
+      "description": "Synced reading position and personalization preferences for an authenticated user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "displayName": { "type": "string", "description": "Optional user display name." },
+        "lastSurah": { "type": "integer", "description": "Last read Surah number (1-114)." },
+        "lastAyah": { "type": "integer", "description": "Last read Ayah number (1-286)." },
+        "lastPage": { "type": "integer", "description": "Last read Madani page number (1-604)." },
+        "themeMode": { "type": "string", "enum": ["SYSTEM", "LIGHT", "SEPIA", "DARK"] },
+        "accentPalette": { "type": "string", "enum": ["EMERALD", "SAPPHIRE", "GOLD", "TERRACOTTA", "PLUM"] },
+        "arabicFont": { "type": "string", "enum": ["AMIRI_QURAN", "SCHEHERAZADE", "NOTO_NASKH"] },
+        "arabicFontSize": { "type": "integer", "description": "Arabic font size in sp (18-48)." },
+        "translationFontSize": { "type": "integer", "description": "Translation font size in sp (12-28)." },
+        "uiLanguage": { "type": "string", "enum": ["en", "ar"] },
+        "selectedReciterId": { "type": "string", "description": "Selected reciter identifier." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "lastSurah", "lastAyah", "lastPage", "themeMode", "accentPalette", "arabicFont", "arabicFontSize", "translationFontSize", "uiLanguage", "selectedReciterId", "createdAt", "updatedAt"]
+    },
+    "CloudBookmarkCollection": {
+      "title": "CloudBookmarkCollection",
+      "description": "Named collection for grouping favorite Quran verses.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "colorHex": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "name", "colorHex", "createdAt", "updatedAt"]
+    },
+    "CloudBookmark": {
+      "title": "CloudBookmark",
+      "description": "Bookmarked Quran verse optionally assigned to a named collection.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "surahNumber": { "type": "integer" },
+        "ayahNumber": { "type": "integer" },
+        "globalNumber": { "type": "integer" },
+        "collectionId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "surahNumber", "ayahNumber", "globalNumber", "collectionId", "createdAt", "updatedAt"]
+    },
+    "CloudVerseNote": {
+      "title": "CloudVerseNote",
+      "description": "Private personal study note attached to a specific Quran verse.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "surahNumber": { "type": "integer" },
+        "ayahNumber": { "type": "integer" },
+        "globalNumber": { "type": "integer" },
+        "content": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "surahNumber", "ayahNumber", "globalNumber", "content", "createdAt", "updatedAt"]
+    },
+    "CloudJournalEntry": {
+      "title": "CloudJournalEntry",
+      "description": "Dated personal spiritual reflection optionally linked to a verse.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "moodTag": { "type": "string" },
+        "dateEpochDay": { "type": "integer" },
+        "linkedSurah": { "type": "integer" },
+        "linkedAyah": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "title", "body", "moodTag", "dateEpochDay", "linkedSurah", "linkedAyah", "createdAt", "updatedAt"]
+    },
+    "CloudReadingPlan": {
+      "title": "CloudReadingPlan",
+      "description": "Built-in or custom Quran reading plan and progress state.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "planType": { "type": "string", "enum": ["KHATM_30", "JUZ_DAILY", "RAMADAN", "CUSTOM_PAGES", "CUSTOM_VERSES", "CUSTOM_MINUTES"] },
+        "dailyTarget": { "type": "integer" },
+        "totalTarget": { "type": "integer" },
+        "completedAmount": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "startEpochDay": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "title", "planType", "dailyTarget", "totalTarget", "completedAmount", "active", "startEpochDay", "createdAt", "updatedAt"]
+    },
+    "CloudReadingLog": {
+      "title": "CloudReadingLog",
+      "description": "Daily reading activity summary for calendar history and streaks.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "dateEpochDay": { "type": "integer" },
+        "pagesRead": { "type": "integer" },
+        "versesRead": { "type": "integer" },
+        "minutesRead": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "dateEpochDay", "pagesRead", "versesRead", "minutesRead", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserSyncProfile" },
+      "description": "User reading preferences and last-read position backup."
+    },
+    "/users/{userId}/collections/{collectionId}": {
+      "schema": { "$ref": "#/entities/CloudBookmarkCollection" },
+      "description": "User-owned bookmark collections."
+    },
+    "/users/{userId}/bookmarks/{bookmarkId}": {
+      "schema": { "$ref": "#/entities/CloudBookmark" },
+      "description": "User-owned verse bookmarks."
+    },
+    "/users/{userId}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/CloudVerseNote" },
+      "description": "User-owned private verse notes."
+    },
+    "/users/{userId}/journal/{entryId}": {
+      "schema": { "$ref": "#/entities/CloudJournalEntry" },
+      "description": "User-owned private reflection journal entries."
+    },
+    "/users/{userId}/plans/{planId}": {
+      "schema": { "$ref": "#/entities/CloudReadingPlan" },
+      "description": "User-owned Quran reading plans."
+    },
+    "/users/{userId}/readingLogs/{logId}": {
+      "schema": { "$ref": "#/entities/CloudReadingLog" },
+      "description": "User-owned daily reading activity logs."
+    }
+  }
+}
