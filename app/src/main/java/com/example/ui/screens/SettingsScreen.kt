@@ -57,6 +57,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.audio.PackDownloadProgress
@@ -86,6 +87,7 @@ fun SettingsScreen(
     currentUser: FirebaseUser?,
     cloudSyncState: CloudSyncUiState,
     onSetReadingMode: (ReadingMode) -> Unit,
+    onSetOpenDirectToLastRead: (Boolean) -> Unit,
     onSetThemeMode: (AppThemeMode) -> Unit,
     onSetAccentPalette: (AccentPalette) -> Unit,
     onSetArabicFont: (QuranArabicFont) -> Unit,
@@ -220,6 +222,36 @@ fun SettingsScreen(
                             }
                         }
 
+                        // Open directly to last read page on launch
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 12.dp)
+                            ) {
+                                Text(
+                                    text = strings.openDirectTitle,
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Text(
+                                    text = strings.openDirectSubtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = preferences.openDirectToLastRead,
+                                onCheckedChange = onSetOpenDirectToLastRead,
+                                modifier = Modifier.testTag("switch_open_direct_last_read")
+                            )
+                        }
+
+                        HorizontalDivider()
+
                         // Theme Mode
                         Text(strings.themeTitle, style = MaterialTheme.typography.titleSmall)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -277,18 +309,34 @@ fun SettingsScreen(
 
                         // Quranic Script Font
                         Text(strings.arabicFontTitle, style = MaterialTheme.typography.titleSmall)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(
-                                QuranArabicFont.AMIRI_QURAN to "Amiri Quran",
-                                QuranArabicFont.SCHEHERAZADE to "Scheherazade",
-                                QuranArabicFont.NOTO_NASKH to "Noto Naskh"
-                            ).forEach { (font, label) ->
-                                FilterChip(
-                                    selected = preferences.arabicFont == font,
-                                    onClick = { onSetArabicFont(font) },
-                                    label = { Text(label, style = MaterialTheme.typography.labelSmall) },
-                                    modifier = Modifier.weight(1f)
-                                )
+                        val fontOptions = listOf(
+                            QuranArabicFont.KFGQPC_HAFS to if (strings.isArabic) "مصحف المدينة" else "Madani Hafs",
+                            QuranArabicFont.AMIRI_QURAN to if (strings.isArabic) "الأميري" else "Amiri Quran",
+                            QuranArabicFont.SCHEHERAZADE to if (strings.isArabic) "شهرزاد" else "Scheherazade",
+                            QuranArabicFont.NOTO_NASKH to if (strings.isArabic) "نسخ نوتو" else "Noto Naskh"
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            fontOptions.chunked(2).forEach { rowItems ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    rowItems.forEach { (font, label) ->
+                                        FilterChip(
+                                            selected = preferences.arabicFont == font,
+                                            onClick = { onSetArabicFont(font) },
+                                            label = {
+                                                Text(
+                                                    text = label,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
                             }
                         }
 

@@ -53,11 +53,13 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
+import com.example.data.local.QuranArabicFont
 import com.example.share.ShareCardStyle
 import com.example.share.VerseShareHelper
 import com.example.ui.i18n.LocalAppStrings
-import com.example.ui.theme.AmiriQuranFontFamily
 import com.example.ui.theme.EditorialDisplayFontFamily
+import com.example.ui.theme.KfgqpcHafsFontFamily
+import com.example.ui.theme.formatQuranText
 
 data class ShareVersePayload(
     val arabicText: String,
@@ -177,8 +179,8 @@ fun ShareVerseDialog(
                         Spacer(Modifier.height(16.dp))
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                             Text(
-                                text = payload.arabicText,
-                                fontFamily = AmiriQuranFontFamily,
+                                text = QuranArabicFont.KFGQPC_HAFS.formatQuranText(payload.arabicText),
+                                fontFamily = KfgqpcHafsFontFamily,
                                 fontSize = 20.sp,
                                 lineHeight = 36.sp,
                                 color = textMain,

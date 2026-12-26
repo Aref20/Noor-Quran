@@ -35,6 +35,7 @@ import com.example.notifications.ReminderScheduler
 import com.example.widget.DailyVerseCatalog
 import com.example.widget.DailyVerseData
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
@@ -162,17 +163,27 @@ class NoorViewModel(
     val activeAudioDownloads: StateFlow<Map<String, SurahDownloadProgress>> = audioController.activeDownloads
     val activePackDownload: StateFlow<PackDownloadProgress?> = audioController.activePackDownload
 
-    val currentUser: StateFlow<FirebaseUser?> = Firebase.auth.authStateFlow().stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000L),
-        initialValue = Firebase.auth.currentUser
-    )
+    val currentUser: StateFlow<FirebaseUser?> = if (FirebaseApp.getApps(app).isNotEmpty()) {
+        Firebase.auth.authStateFlow().stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = Firebase.auth.currentUser
+        )
+    } else {
+        MutableStateFlow(null)
+    }
 
     private val _dailyVerse = MutableStateFlow<DailyVerseData?>(null)
     val dailyVerse: StateFlow<DailyVerseData?> = _dailyVerse.asStateFlow()
 
     private val _bismillahText = MutableStateFlow("")
     val bismillahText: StateFlow<String> = _bismillahText.asStateFlow()
+
+    private val _initialStateReady = MutableStateFlow(false)
+    val initialStateReady: StateFlow<Boolean> = _initialStateReady.asStateFlow()
+
+    private val _initialStartOnReader = MutableStateFlow(true)
+    val initialStartOnReader: StateFlow<Boolean> = _initialStartOnReader.asStateFlow()
 
     private val _readerTarget = MutableStateFlow(ReaderTarget())
     val readerTarget: StateFlow<ReaderTarget> = _readerTarget.asStateFlow()
@@ -254,12 +265,14 @@ class NoorViewModel(
                 dao.getAyah(1, 1)?.arabicUthmani ?: ""
             }
             val prefs = prefsRepo.getSnapshot()
+            _initialStartOnReader.value = prefs.openDirectToLastRead
             _readerTarget.value = ReaderTarget(
-                surahNumber = prefs.lastSurah,
-                scrollToAyah = prefs.lastAyah,
-                pageNumber = prefs.lastPage,
+                surahNumber = prefs.resumeSurah,
+                scrollToAyah = prefs.resumeAyah,
+                pageNumber = prefs.resumePage,
                 requestToken = System.currentTimeMillis()
             )
+            _initialStateReady.value = true
             refreshDailyVerse()
         }
     }
@@ -281,16 +294,19 @@ class NoorViewModel(
     }
 
     // --- Navigation to specific Surah / Juz / Hizb / Page / Reference ---
-    fun openSurahAyah(surahNumber: Int, ayahNumber: Int = 1) {
+    fun openSurahAyah(surahNumber: Int, ayahNumber: Int = 1, knownPage: Int? = null) {
         val safeSurah = surahNumber.coerceIn(1, 114)
         val safeAyah = ayahNumber.coerceAtLeast(1)
-        val cachedPage = allSurahs.value.firstOrNull { it.number == safeSurah }?.startPage ?: 1
-        _readerTarget.value = ReaderTarget(
-            surahNumber = safeSurah,
-            scrollToAyah = safeAyah,
-            pageNumber = cachedPage,
-            requestToken = System.currentTimeMillis()
-        )
+        val immediatePage = knownPage?.coerceIn(1, 604)
+            ?: if (safeAyah == 1) allSurahs.value.firstOrNull { it.number == safeSurah }?.startPage else null
+        if (immediatePage != null) {
+            _readerTarget.value = ReaderTarget(
+                surahNumber = safeSurah,
+                scrollToAyah = safeAyah,
+                pageNumber = immediatePage,
+                requestToken = System.currentTimeMillis()
+            )
+        }
         viewModelScope.launch {
             val ayah = withContext(Dispatchers.IO) {
                 dao.getAyah(safeSurah, safeAyah) ?: dao.getAyah(safeSurah, 1)
@@ -307,10 +323,50 @@ class NoorViewModel(
         }
     }
 
+    fun openResumeReading() {
+        val prefs = preferences.value
+        openSurahAyah(
+            surahNumber = prefs.resumeSurah,
+            ayahNumber = prefs.resumeAyah,
+            knownPage = prefs.resumePage
+        )
+    }
+
+    fun openLastBrowsed() {
+        val prefs = preferences.value
+        openSurahAyah(
+            surahNumber = prefs.lastSurah,
+            ayahNumber = prefs.lastAyah,
+            knownPage = prefs.lastPage
+        )
+    }
+
     fun updateLastReadPosition(surahNumber: Int, ayahNumber: Int, page: Int) {
         viewModelScope.launch {
             prefsRepo.updateLastRead(surahNumber, ayahNumber, page)
         }
+    }
+
+    fun saveReadingRibbon(surahNumber: Int, ayahNumber: Int, page: Int, message: String? = null) {
+        viewModelScope.launch {
+            prefsRepo.saveReadingRibbon(surahNumber, ayahNumber, page)
+            if (!message.isNullOrBlank()) {
+                _snackbarMessage.value = message
+            }
+        }
+    }
+
+    fun clearReadingRibbon(message: String? = null) {
+        viewModelScope.launch {
+            prefsRepo.clearReadingRibbon()
+            if (!message.isNullOrBlank()) {
+                _snackbarMessage.value = message
+            }
+        }
+    }
+
+    fun setOpenDirectToLastRead(enabled: Boolean) {
+        viewModelScope.launch { prefsRepo.setOpenDirectToLastRead(enabled) }
     }
 
     fun openJuz(juzNumber: Int) {
@@ -332,6 +388,10 @@ class NoorViewModel(
 
     fun openPage(pageNumber: Int) {
         val safePage = pageNumber.coerceIn(1, 604)
+        _readerTarget.value = _readerTarget.value.copy(
+            pageNumber = safePage,
+            requestToken = System.currentTimeMillis()
+        )
         viewModelScope.launch {
             val first = withContext(Dispatchers.IO) { dao.getFirstAyahOfPage(safePage) } ?: return@launch
             _readerTarget.value = ReaderTarget(
@@ -406,6 +466,25 @@ class NoorViewModel(
         }
     }
 
+    fun playSurahWithReciter(reciterId: String, surahNumber: Int, startAyah: Int = 1) {
+        viewModelScope.launch {
+            prefsRepo.setReciterId(reciterId)
+            val surah = dao.getSurah(surahNumber) ?: return@launch
+            val ayahs = dao.getAyahsBySurahOnce(surahNumber)
+            val prefs = preferences.value
+            audioController.playSurahFromAyah(
+                surahNumber = surahNumber,
+                surahName = if (prefs.uiLanguage == "en") surah.nameEnglish else surah.nameArabic,
+                ayahs = ayahs,
+                startAyahNumber = startAyah,
+                reciterId = reciterId,
+                speed = prefs.playbackSpeed,
+                rangeStart = null,
+                rangeEnd = null
+            )
+        }
+    }
+
     fun playDailyVerse() {
         val daily = _dailyVerse.value ?: return
         val prefs = preferences.value
@@ -435,6 +514,10 @@ class NoorViewModel(
 
     fun downloadSurahAudio(surahNumber: Int) {
         audioController.downloadSurahAudio(preferences.value.selectedReciterId, surahNumber)
+    }
+
+    fun downloadSurahAudioForReciter(reciterId: String, surahNumber: Int) {
+        audioController.downloadSurahAudio(reciterId, surahNumber)
     }
 
     fun downloadJuzAmmaPack(reciterId: String = preferences.value.selectedReciterId) {
@@ -878,7 +961,11 @@ class NoorViewModel(
     fun backupToCloud() {
         viewModelScope.launch {
             _cloudSyncState.value = CloudSyncUiState(isBusy = true)
-            val result = container.cloudSyncRepository.backupAllToCloud()
+            val result = try {
+                container.cloudSyncRepository.backupAllToCloud()
+            } catch (err: Exception) {
+                Result.failure(err)
+            }
             result.fold(
                 onSuccess = { summary ->
                     _cloudSyncState.value = CloudSyncUiState(
@@ -900,7 +987,11 @@ class NoorViewModel(
     fun restoreFromCloud() {
         viewModelScope.launch {
             _cloudSyncState.value = CloudSyncUiState(isBusy = true)
-            val result = container.cloudSyncRepository.restoreAllFromCloud()
+            val result = try {
+                container.cloudSyncRepository.restoreAllFromCloud()
+            } catch (err: Exception) {
+                Result.failure(err)
+            }
             result.fold(
                 onSuccess = { summary ->
                     _cloudSyncState.value = CloudSyncUiState(

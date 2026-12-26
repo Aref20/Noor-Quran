@@ -17,18 +17,22 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
 
 enum class AppThemeMode { SYSTEM, LIGHT, SEPIA, DARK }
 enum class AccentPalette { EMERALD, SAPPHIRE, GOLD, TERRACOTTA, PLUM }
-enum class QuranArabicFont { AMIRI_QURAN, SCHEHERAZADE, NOTO_NASKH }
+enum class QuranArabicFont { KFGQPC_HAFS, AMIRI_QURAN, SCHEHERAZADE, NOTO_NASKH }
 enum class ReadingMode { MUSHAF_PAGE, VERSE_CARDS, CONTINUOUS_FLOW }
 
 data class UserPreferences(
     val lastSurah: Int = 1,
     val lastAyah: Int = 1,
     val lastPage: Int = 1,
+    val savedBookmarkPage: Int = 0, // 0 = not pinned yet; 1..604 = user's pinned Mushaf silk ribbon
+    val savedBookmarkSurah: Int = 1,
+    val savedBookmarkAyah: Int = 1,
+    val openDirectToLastRead: Boolean = true,
     val readingMode: ReadingMode = ReadingMode.MUSHAF_PAGE,
     val showTranslation: Boolean = true,
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val accentPalette: AccentPalette = AccentPalette.EMERALD,
-    val arabicFont: QuranArabicFont = QuranArabicFont.AMIRI_QURAN,
+    val arabicFont: QuranArabicFont = QuranArabicFont.KFGQPC_HAFS,
     val arabicFontSizeSp: Int = 28,
     val translationFontSizeSp: Int = 15,
     val uiLanguage: String = "ar",
@@ -37,13 +41,22 @@ data class UserPreferences(
     val reminderEnabled: Boolean = false,
     val reminderHour: Int = 7,
     val reminderMinute: Int = 30
-)
+) {
+    val hasSavedRibbon: Boolean get() = savedBookmarkPage in 1..604
+    val resumePage: Int get() = if (hasSavedRibbon) savedBookmarkPage else lastPage
+    val resumeSurah: Int get() = if (hasSavedRibbon) savedBookmarkSurah else lastSurah
+    val resumeAyah: Int get() = if (hasSavedRibbon) savedBookmarkAyah else lastAyah
+}
 
 class PreferencesRepository(private val context: Context) {
     private object Keys {
         val LAST_SURAH = intPreferencesKey("last_surah")
         val LAST_AYAH = intPreferencesKey("last_ayah")
         val LAST_PAGE = intPreferencesKey("last_page")
+        val SAVED_BOOKMARK_PAGE = intPreferencesKey("saved_bookmark_page")
+        val SAVED_BOOKMARK_SURAH = intPreferencesKey("saved_bookmark_surah")
+        val SAVED_BOOKMARK_AYAH = intPreferencesKey("saved_bookmark_ayah")
+        val OPEN_DIRECT_TO_LAST_READ = booleanPreferencesKey("open_direct_to_last_read")
         val READING_MODE = stringPreferencesKey("reading_mode")
         val SHOW_TRANSLATION = booleanPreferencesKey("show_translation")
         val THEME_MODE = stringPreferencesKey("theme_mode")
@@ -64,11 +77,15 @@ class PreferencesRepository(private val context: Context) {
             lastSurah = (prefs[Keys.LAST_SURAH] ?: 1).coerceIn(1, 114),
             lastAyah = (prefs[Keys.LAST_AYAH] ?: 1).coerceIn(1, 286),
             lastPage = (prefs[Keys.LAST_PAGE] ?: 1).coerceIn(1, 604),
+            savedBookmarkPage = (prefs[Keys.SAVED_BOOKMARK_PAGE] ?: 0).coerceIn(0, 604),
+            savedBookmarkSurah = (prefs[Keys.SAVED_BOOKMARK_SURAH] ?: 1).coerceIn(1, 114),
+            savedBookmarkAyah = (prefs[Keys.SAVED_BOOKMARK_AYAH] ?: 1).coerceIn(1, 286),
+            openDirectToLastRead = prefs[Keys.OPEN_DIRECT_TO_LAST_READ] ?: true,
             readingMode = ReadingMode.entries.firstOrNull { it.name == prefs[Keys.READING_MODE] } ?: ReadingMode.MUSHAF_PAGE,
             showTranslation = prefs[Keys.SHOW_TRANSLATION] ?: true,
             themeMode = AppThemeMode.entries.firstOrNull { it.name == prefs[Keys.THEME_MODE] } ?: AppThemeMode.SYSTEM,
             accentPalette = AccentPalette.entries.firstOrNull { it.name == prefs[Keys.ACCENT_PALETTE] } ?: AccentPalette.EMERALD,
-            arabicFont = QuranArabicFont.entries.firstOrNull { it.name == prefs[Keys.ARABIC_FONT] } ?: QuranArabicFont.AMIRI_QURAN,
+            arabicFont = QuranArabicFont.entries.firstOrNull { it.name == prefs[Keys.ARABIC_FONT] } ?: QuranArabicFont.KFGQPC_HAFS,
             arabicFontSizeSp = (prefs[Keys.ARABIC_FONT_SIZE] ?: 28).coerceIn(18, 48),
             translationFontSizeSp = (prefs[Keys.TRANSLATION_FONT_SIZE] ?: 15).coerceIn(12, 28),
             uiLanguage = if (prefs[Keys.UI_LANGUAGE] == "en") "en" else "ar",
@@ -88,6 +105,30 @@ class PreferencesRepository(private val context: Context) {
             it[Keys.LAST_AYAH] = ayah.coerceIn(1, 286)
             it[Keys.LAST_PAGE] = page.coerceIn(1, 604)
         }
+    }
+
+    suspend fun saveReadingRibbon(surah: Int, ayah: Int, page: Int) {
+        val safeSurah = surah.coerceIn(1, 114)
+        val safeAyah = ayah.coerceIn(1, 286)
+        val safePage = page.coerceIn(1, 604)
+        context.dataStore.edit {
+            it[Keys.SAVED_BOOKMARK_SURAH] = safeSurah
+            it[Keys.SAVED_BOOKMARK_AYAH] = safeAyah
+            it[Keys.SAVED_BOOKMARK_PAGE] = safePage
+            it[Keys.LAST_SURAH] = safeSurah
+            it[Keys.LAST_AYAH] = safeAyah
+            it[Keys.LAST_PAGE] = safePage
+        }
+    }
+
+    suspend fun clearReadingRibbon() {
+        context.dataStore.edit {
+            it[Keys.SAVED_BOOKMARK_PAGE] = 0
+        }
+    }
+
+    suspend fun setOpenDirectToLastRead(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.OPEN_DIRECT_TO_LAST_READ] = enabled }
     }
 
     suspend fun setReadingMode(mode: ReadingMode) {

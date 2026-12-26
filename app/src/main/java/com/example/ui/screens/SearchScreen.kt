@@ -52,6 +52,8 @@ import com.example.data.local.SearchMatchWithContext
 import com.example.data.local.UserPreferences
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.LocalNoorColors
+import com.example.ui.theme.formatAyahMarker
+import com.example.ui.theme.formatQuranText
 import com.example.ui.theme.toFontFamily
 import com.example.ui.viewmodel.SearchFilter
 import com.example.ui.viewmodel.SearchUiState
@@ -204,7 +206,7 @@ fun SearchScreen(
                                         Spacer(Modifier.height(4.dp))
                                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                                             Text(
-                                                text = direct.second.arabicUthmani,
+                                                text = preferences.arabicFont.formatQuranText(direct.second.arabicUthmani),
                                                 fontFamily = preferences.arabicFont.toFontFamily(),
                                                 fontSize = 18.sp,
                                                 maxLines = 2,
@@ -316,7 +318,7 @@ private fun SearchResultContextCard(
             if (match.previousAyah != null) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     Text(
-                        text = "${match.previousAyah.arabicUthmani} ﴿${ArabicNormalizer.toArabicDigits(match.previousAyah.ayahNumber)}﴾",
+                        text = "${preferences.arabicFont.formatQuranText(match.previousAyah.arabicUthmani)} ${preferences.arabicFont.formatAyahMarker(match.previousAyah.ayahNumber)}",
                         fontFamily = preferences.arabicFont.toFontFamily(),
                         fontSize = 15.sp,
                         lineHeight = 26.sp,
@@ -337,7 +339,7 @@ private fun SearchResultContextCard(
                 Column(modifier = Modifier.padding(12.dp)) {
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                         Text(
-                            text = "${match.ayah.arabicUthmani} ﴿${ArabicNormalizer.toArabicDigits(match.ayah.ayahNumber)}﴾",
+                            text = "${preferences.arabicFont.formatQuranText(match.ayah.arabicUthmani)} ${preferences.arabicFont.formatAyahMarker(match.ayah.ayahNumber)}",
                             fontFamily = preferences.arabicFont.toFontFamily(),
                             fontSize = 21.sp,
                             lineHeight = 38.sp,
@@ -361,7 +363,7 @@ private fun SearchResultContextCard(
                 Spacer(Modifier.height(6.dp))
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     Text(
-                        text = "${match.nextAyah.arabicUthmani} ﴿${ArabicNormalizer.toArabicDigits(match.nextAyah.ayahNumber)}﴾",
+                        text = "${preferences.arabicFont.formatQuranText(match.nextAyah.arabicUthmani)} ${preferences.arabicFont.formatAyahMarker(match.nextAyah.ayahNumber)}",
                         fontFamily = preferences.arabicFont.toFontFamily(),
                         fontSize = 15.sp,
                         lineHeight = 26.sp,

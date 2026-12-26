@@ -27,9 +27,21 @@ class QuranDatasetSeeder(
     private val _seedState = MutableStateFlow<SeedState>(SeedState.Loading(0f, "جاري تهيئة المصحف..."))
     val seedState: StateFlow<SeedState> = _seedState.asStateFlow()
 
+    private val metaPrefs by lazy {
+        context.applicationContext.getSharedPreferences("noor_dataset_meta", Context.MODE_PRIVATE)
+    }
+
+    companion object {
+        // v2: Official KFGQPC Hafs Uthmani text via Quran.com API v4 (clean, no BOM, no duplicated Bismillah)
+        private const val DATASET_VERSION = 2
+        private const val KEY_DATASET_VERSION = "dataset_version"
+    }
+
     suspend fun ensureSeeded() = withContext(Dispatchers.IO) {
         val dao = database.quranDao()
-        if (dao.getSurahCount() == 114 && dao.getAyahCount() == 6236) {
+        val hasCompleteDb = dao.getSurahCount() == 114 && dao.getAyahCount() == 6236
+        val installedVersion = metaPrefs.getInt(KEY_DATASET_VERSION, 1)
+        if (hasCompleteDb && installedVersion >= DATASET_VERSION) {
             ensureDefaultCollections(dao)
             _seedState.value = SeedState.Ready
             return@withContext
@@ -82,10 +94,13 @@ class QuranDatasetSeeder(
                 dao.insertSurahs(surahs)
                 // Insert ayahs and translations in batches to keep memory pressure minimal
                 ayahs.chunked(500).forEach { dao.insertAyahs(it) }
-                dao.insertTranslationEditions(TranslationCatalog.defaultCatalog)
-                translations.chunked(500).forEach { dao.insertAyahTranslations(it) }
+                if (!hasCompleteDb) {
+                    dao.insertTranslationEditions(TranslationCatalog.defaultCatalog)
+                    translations.chunked(500).forEach { dao.insertAyahTranslations(it) }
+                }
                 ensureDefaultCollections(dao)
             }
+            metaPrefs.edit().putInt(KEY_DATASET_VERSION, DATASET_VERSION).apply()
             _seedState.value = SeedState.Ready
         } catch (e: Exception) {
             _seedState.value = SeedState.Error(e.localizedMessage ?: "تعذّر تهيئة المصحف")

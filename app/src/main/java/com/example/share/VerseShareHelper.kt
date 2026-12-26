@@ -18,6 +18,8 @@ import android.text.TextPaint
 import androidx.core.content.FileProvider
 import androidx.core.content.res.ResourcesCompat
 import com.example.R
+import com.example.data.local.QuranArabicFont
+import com.example.ui.theme.formatQuranText
 import java.io.File
 import java.io.FileOutputStream
 
@@ -70,7 +72,9 @@ object VerseShareHelper {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
 
-        val arabicTypeface = ResourcesCompat.getFont(context, R.font.amiri_quran) ?: Typeface.SERIF
+        val arabicTypeface = ResourcesCompat.getFont(context, R.font.kfgqpc_uthmanic_hafs)
+            ?: ResourcesCompat.getFont(context, R.font.amiri_quran)
+            ?: Typeface.SERIF
         val displayTypeface = ResourcesCompat.getFont(context, R.font.cormorant_garamond) ?: Typeface.SERIF
         val bodyTypeface = ResourcesCompat.getFont(context, R.font.plus_jakarta_sans) ?: Typeface.SANS_SERIF
 
@@ -144,8 +148,9 @@ object VerseShareHelper {
             textSize = arabicSize
             typeface = arabicTypeface
         }
+        val displayArabic = QuranArabicFont.KFGQPC_HAFS.formatQuranText(arabicText)
         val arabicLayout = StaticLayout.Builder
-            .obtain(arabicText, 0, arabicText.length, arabicPaint, contentWidth)
+            .obtain(displayArabic, 0, displayArabic.length, arabicPaint, contentWidth)
             .setAlignment(Layout.Alignment.ALIGN_CENTER)
             .setLineSpacing(14f, 1.35f)
             .build()

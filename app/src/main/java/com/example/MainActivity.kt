@@ -31,12 +31,14 @@ import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -74,6 +76,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -97,6 +100,7 @@ import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.ShareVerseDialog
 import com.example.ui.screens.ShareVersePayload
+import com.example.ui.screens.VoiceQuranScreen
 import com.example.ui.theme.LocalNoorColors
 import com.example.ui.theme.NoorQuranTheme
 import com.example.ui.viewmodel.NoorViewModel
@@ -105,6 +109,7 @@ import kotlinx.serialization.Serializable
 
 @Serializable data object HomeRoute
 @Serializable data object ReaderRoute
+@Serializable data object VoiceRoute
 @Serializable data object SearchRoute
 @Serializable data object LibraryRoute
 @Serializable data object PlansRoute
@@ -162,6 +167,8 @@ private fun NoorQuranAppRoot(
     onDeepLinkConsumed: () -> Unit
 ) {
     val seedState by viewModel.seedState.collectAsStateWithLifecycle()
+    val initialStateReady by viewModel.initialStateReady.collectAsStateWithLifecycle()
+    val initialStartOnReader by viewModel.initialStartOnReader.collectAsStateWithLifecycle()
     val preferences by viewModel.preferences.collectAsStateWithLifecycle()
     val strings = remember(preferences.uiLanguage) { stringsForLanguage(preferences.uiLanguage) }
     val layoutDirection = if (preferences.uiLanguage == "ar") LayoutDirection.Rtl else LayoutDirection.Ltr
@@ -191,11 +198,16 @@ private fun NoorQuranAppRoot(
                         }
                     }
                     SeedState.Ready -> {
-                        NoorMainShell(
-                            viewModel = viewModel,
-                            deepLinkVerse = deepLinkVerse,
-                            onDeepLinkConsumed = onDeepLinkConsumed
-                        )
+                        if (!initialStateReady) {
+                            OfflineSeedingScreen(SeedState.Loading(0.95f, ""))
+                        } else {
+                            NoorMainShell(
+                                viewModel = viewModel,
+                                startOnReader = initialStartOnReader,
+                                deepLinkVerse = deepLinkVerse,
+                                onDeepLinkConsumed = onDeepLinkConsumed
+                            )
+                        }
                     }
                 }
             }
@@ -242,6 +254,7 @@ private fun OfflineSeedingScreen(state: SeedState.Loading) {
 @Composable
 private fun NoorMainShell(
     viewModel: NoorViewModel,
+    startOnReader: Boolean,
     deepLinkVerse: Pair<Int, Int>?,
     onDeepLinkConsumed: () -> Unit
 ) {
@@ -319,6 +332,7 @@ private fun NoorMainShell(
     val tabs = listOf(
         NavTabItem(HomeRoute, strings.tabHome, Icons.Rounded.Home, Icons.Outlined.Home, "nav_home"),
         NavTabItem(ReaderRoute, strings.tabRead, Icons.AutoMirrored.Rounded.MenuBook, Icons.AutoMirrored.Outlined.MenuBook, "nav_reader"),
+        NavTabItem(VoiceRoute, strings.tabVoice, Icons.Rounded.Headphones, Icons.Outlined.Headphones, "nav_voice"),
         NavTabItem(SearchRoute, strings.tabSearch, Icons.Rounded.Search, Icons.Outlined.Search, "nav_search"),
         NavTabItem(LibraryRoute, strings.tabLibrary, Icons.Rounded.AutoStories, Icons.Outlined.AutoStories, "nav_library"),
         NavTabItem(PlansRoute, strings.tabPlans, Icons.Rounded.CalendarMonth, Icons.Outlined.CalendarMonth, "nav_plans"),
@@ -363,15 +377,17 @@ private fun NoorMainShell(
                                     icon = {
                                         Icon(
                                             imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                            contentDescription = tab.label
+                                            contentDescription = tab.label,
+                                            modifier = Modifier.size(22.dp)
                                         )
                                     },
                                     label = {
                                         Text(
                                             text = tab.label,
-                                            style = MaterialTheme.typography.labelSmall,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            softWrap = false,
+                                            overflow = TextOverflow.Clip
                                         )
                                     },
                                     modifier = Modifier.testTag(tab.tag)
@@ -410,9 +426,12 @@ private fun NoorMainShell(
                     }
                 }
 
+                val initialDestination: Any = remember(startOnReader) {
+                    if (startOnReader) ReaderRoute else HomeRoute
+                }
                 NavHost(
                     navController = navController,
-                    startDestination = HomeRoute,
+                    startDestination = initialDestination,
                     modifier = Modifier.weight(1f)
                 ) {
                     composable<HomeRoute> {
@@ -423,7 +442,12 @@ private fun NoorMainShell(
                             playbackState = playbackState,
                             readingStats = readingStats,
                             onContinueReading = {
-                                openReaderAt(preferences.lastSurah, preferences.lastAyah)
+                                viewModel.openResumeReading()
+                                navigateTopLevel(ReaderRoute)
+                            },
+                            onOpenLastBrowsed = {
+                                viewModel.openLastBrowsed()
+                                navigateTopLevel(ReaderRoute)
                             },
                             onOpenSurah = { s, a -> openReaderAt(s, a) },
                             onOpenNavigator = { tabIdx ->
@@ -473,6 +497,16 @@ private fun NoorMainShell(
                             onSelectPage = { viewModel.openPage(it) },
                             onJumpReference = { viewModel.jumpToReferenceString(it) },
                             onPositionChanged = { s, a, p -> viewModel.updateLastReadPosition(s, a, p) },
+                            onSaveReadingRibbon = { s, a, p ->
+                                val pageStr = if (strings.isArabic) com.example.data.local.ArabicNormalizer.toArabicDigits(p) else p.toString()
+                                viewModel.saveReadingRibbon(s, a, p, "${strings.ribbonSavedToast} $pageStr")
+                            },
+                            onClearReadingRibbon = {
+                                viewModel.clearReadingRibbon(strings.ribbonRemovedToast)
+                            },
+                            onJumpToSavedRibbon = {
+                                viewModel.openResumeReading()
+                            },
                             onSetReadingMode = { viewModel.setReadingMode(it) },
                             onToggleTranslation = { viewModel.toggleShowTranslation() },
                             onPlayFromVerse = { s, a, rs, re -> viewModel.playFromVerse(s, a, rs, re) },
@@ -499,6 +533,29 @@ private fun NoorMainShell(
                             onSetArabicSize = { viewModel.setArabicFontSize(it) },
                             onSetTranslationSize = { viewModel.setTranslationFontSize(it) },
                             onShowToast = { viewModel.showMessage(it) }
+                        )
+                    }
+
+                    composable<VoiceRoute> {
+                        VoiceQuranScreen(
+                            surahs = surahs,
+                            preferences = preferences,
+                            playbackState = playbackState,
+                            audioDownloads = audioDownloads,
+                            activeAudioDownloads = activeAudioDownloads,
+                            activePackDownload = activePackDownload,
+                            isSurahBundledOffline = { r, s, c -> viewModel.isSurahBundledOffline(r, s, c) },
+                            bundledAyahCount = { r -> viewModel.bundledAyahCount(r) },
+                            onSelectReciter = { viewModel.selectReciter(it) },
+                            onPlaySurah = { reciterId, surahNum -> viewModel.playSurahWithReciter(reciterId, surahNum) },
+                            onTogglePause = { viewModel.audioController.togglePlayPause() },
+                            onSetSpeed = { viewModel.setPlaybackSpeed(it) },
+                            onSetSleepTimer = { viewModel.setSleepTimer(it) },
+                            onDownloadSurah = { reciterId, surahNum -> viewModel.downloadSurahAudioForReciter(reciterId, surahNum) },
+                            onDeleteSurah = { reciterId, surahNum -> viewModel.deleteSurahAudio(reciterId, surahNum) },
+                            onDownloadJuzAmmaPack = { reciterId -> viewModel.downloadJuzAmmaPack(reciterId) },
+                            onCancelPackDownload = { viewModel.cancelPackDownload() },
+                            onOpenInMushaf = { s, a -> openReaderAt(s, a) }
                         )
                     }
 
@@ -562,6 +619,7 @@ private fun NoorMainShell(
                             currentUser = currentUser,
                             cloudSyncState = cloudSyncState,
                             onSetReadingMode = { viewModel.setReadingMode(it) },
+                            onSetOpenDirectToLastRead = { viewModel.setOpenDirectToLastRead(it) },
                             onSetThemeMode = { viewModel.setThemeMode(it) },
                             onSetAccentPalette = { viewModel.setAccentPalette(it) },
                             onSetArabicFont = { viewModel.setArabicFont(it) },

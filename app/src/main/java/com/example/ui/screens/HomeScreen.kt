@@ -27,6 +27,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -74,6 +76,8 @@ import com.example.data.local.SurahEntity
 import com.example.data.local.UserPreferences
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.LocalNoorColors
+import com.example.ui.theme.formatAyahMarker
+import com.example.ui.theme.formatQuranText
 import com.example.ui.theme.toFontFamily
 import com.example.ui.viewmodel.ReadingStats
 import com.example.widget.DailyVerseData
@@ -86,6 +90,7 @@ fun HomeScreen(
     playbackState: AudioPlaybackState,
     readingStats: ReadingStats,
     onContinueReading: () -> Unit,
+    onOpenLastBrowsed: () -> Unit,
     onOpenSurah: (Int, Int) -> Unit,
     onOpenNavigator: (Int) -> Unit, // 0=Surah, 1=Juz, 2=Hizb, 3=Page
     onJumpReference: (String) -> Boolean,
@@ -96,9 +101,15 @@ fun HomeScreen(
 ) {
     val strings = LocalAppStrings.current
     val noorColors = LocalNoorColors.current
-    val lastSurah = remember(surahs, preferences.lastSurah) {
+    val resumeSurah = remember(surahs, preferences.resumeSurah) {
+        surahs.firstOrNull { it.number == preferences.resumeSurah }
+    }
+    val lastBrowsedSurah = remember(surahs, preferences.lastSurah) {
         surahs.firstOrNull { it.number == preferences.lastSurah }
     }
+    val showSeparateLastBrowsed = preferences.hasSavedRibbon && preferences.lastPage != preferences.savedBookmarkPage
+    val khatmahProgress = (preferences.resumePage / 604f).coerceIn(0f, 1f)
+    val khatmahPercent = ((preferences.resumePage * 100) / 604).coerceIn(0, 100)
     var quickRefInput by remember { mutableStateOf("") }
     var refError by remember { mutableStateOf(false) }
 
@@ -122,18 +133,19 @@ fun HomeScreen(
                     elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                 ) {
                     Box(modifier = Modifier.fillMaxWidth()) {
+                        val heroHeight = if (showSeparateLastBrowsed) 272.dp else 238.dp
                         Image(
                             painter = painterResource(id = R.drawable.img_hero_sanctuary_1797849304350),
                             contentDescription = "Noor Quran sanctuary archway illustration",
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(226.dp),
+                                .height(heroHeight),
                             contentScale = ContentScale.Crop
                         )
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(226.dp)
+                                .height(heroHeight)
                                 .background(
                                     Brush.horizontalGradient(
                                         colors = listOf(
@@ -147,8 +159,8 @@ fun HomeScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(226.dp)
-                                .padding(20.dp),
+                                .height(heroHeight)
+                                .padding(18.dp),
                             verticalArrangement = Arrangement.SpaceBetween
                         ) {
                             Row(
@@ -194,56 +206,169 @@ fun HomeScreen(
                                 )
                             }
 
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .clickable { onContinueReading() }
-                                    .testTag("continue_reading_card"),
-                                color = Color(0x38FFFFFF),
-                                border = BorderStroke(1.dp, Color(0x45FAF6EE)),
-                                shape = RoundedCornerShape(18.dp)
-                            ) {
-                                Row(
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Surface(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .clickable { onContinueReading() }
+                                        .testTag("continue_reading_card"),
+                                    color = Color(0x42FFFFFF),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (preferences.hasSavedRibbon) Color(0xB3EBCE8B) else Color(0x45FAF6EE)
+                                    ),
+                                    shape = RoundedCornerShape(18.dp)
                                 ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Rounded.MenuBook,
-                                            contentDescription = null,
-                                            tint = Color(0xFFEBCE8B),
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                        Spacer(Modifier.width(12.dp))
-                                        Column {
-                                            Text(
-                                                text = strings.continueReading,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = Color(0xFFEBCE8B)
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.weight(1f),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Surface(
+                                                    color = if (preferences.hasSavedRibbon) Color(0xFFA62C2B) else Color(0x38EBCE8B),
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    border = BorderStroke(1.dp, Color(0x88EBCE8B))
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = if (preferences.hasSavedRibbon) Icons.Rounded.Bookmark else Icons.AutoMirrored.Rounded.MenuBook,
+                                                            contentDescription = null,
+                                                            tint = Color(0xFFFAF6EE),
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    }
+                                                }
+                                                Spacer(Modifier.width(11.dp))
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = if (preferences.hasSavedRibbon) strings.savedRibbonBadge else strings.continueReading,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = Color(0xFFEBCE8B),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    val resumeTitle = if (resumeSurah != null) {
+                                                        val surahTitle = if (strings.isArabic) resumeSurah.nameArabic else resumeSurah.nameEnglish
+                                                        val pageDisp = if (strings.isArabic) {
+                                                            ArabicNormalizer.toArabicDigits(preferences.resumePage)
+                                                        } else {
+                                                            preferences.resumePage.toString()
+                                                        }
+                                                        "$surahTitle • ${strings.page} $pageDisp"
+                                                    } else {
+                                                        if (strings.isArabic) "الفاتحة • الصفحة ١" else "Al-Fatihah • Page 1"
+                                                    }
+                                                    Text(
+                                                        text = resumeTitle,
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        color = Color(0xFFFAF6EE),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                                contentDescription = strings.continueReading,
+                                                tint = Color(0xFFFAF6EE)
                                             )
+                                        }
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            LinearProgressIndicator(
+                                                progress = { khatmahProgress },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(4.dp)
+                                                    .clip(RoundedCornerShape(4.dp)),
+                                                color = Color(0xFFEBCE8B),
+                                                trackColor = Color(0x33FFFFFF)
+                                            )
+                                            val progText = if (strings.isArabic) {
+                                                "${ArabicNormalizer.toArabicDigits(preferences.resumePage)} / ٦٠٤ (${ArabicNormalizer.toArabicDigits(khatmahPercent)}٪)"
+                                            } else {
+                                                "${preferences.resumePage}/604 ($khatmahPercent%)"
+                                            }
                                             Text(
-                                                text = if (lastSurah != null) {
-                                                    val surahTitle = if (strings.isArabic) lastSurah.nameArabic else lastSurah.nameEnglish
-                                                    "$surahTitle • ${preferences.lastSurah}:${preferences.lastAyah} (${strings.page} ${preferences.lastPage})"
-                                                } else {
-                                                    if (strings.isArabic) "الفاتحة • 1:1" else "Al-Fatihah • 1:1"
-                                                },
-                                                style = MaterialTheme.typography.titleSmall,
-                                                color = Color(0xFFFAF6EE),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                                text = progText,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color(0xFFDCEBE4)
                                             )
                                         }
                                     }
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                        contentDescription = strings.continueReading,
-                                        tint = Color(0xFFFAF6EE)
-                                    )
+                                }
+
+                                if (showSeparateLastBrowsed) {
+                                    Surface(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable { onOpenLastBrowsed() },
+                                        color = Color(0x24FFFFFF),
+                                        border = BorderStroke(0.8.dp, Color(0x33FAF6EE)),
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.History,
+                                                    contentDescription = null,
+                                                    tint = Color(0xFFD0E3DA),
+                                                    modifier = Modifier.size(15.dp)
+                                                )
+                                                val browsedSurahName = lastBrowsedSurah?.let {
+                                                    if (strings.isArabic) it.nameArabic else it.nameEnglish
+                                                } ?: ""
+                                                val browsedPageStr = if (strings.isArabic) {
+                                                    ArabicNormalizer.toArabicDigits(preferences.lastPage)
+                                                } else {
+                                                    preferences.lastPage.toString()
+                                                }
+                                                Text(
+                                                    text = "${strings.lastBrowsedPage}: ${strings.page} $browsedPageStr" +
+                                                        if (browsedSurahName.isNotBlank()) " • $browsedSurahName" else "",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = Color(0xFFE7F2EC),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                                contentDescription = strings.lastBrowsedPage,
+                                                tint = Color(0xFFD0E3DA),
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -296,7 +421,7 @@ fun HomeScreen(
 
                             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                                 Text(
-                                    text = "${dailyVerse.ayah.arabicUthmani} ﴿${ArabicNormalizer.toArabicDigits(dailyVerse.ayah.ayahNumber)}﴾",
+                                    text = "${preferences.arabicFont.formatQuranText(dailyVerse.ayah.arabicUthmani)} ${preferences.arabicFont.formatAyahMarker(dailyVerse.ayah.ayahNumber)}",
                                     fontFamily = preferences.arabicFont.toFontFamily(),
                                     fontSize = (preferences.arabicFontSizeSp - 2).coerceIn(22, 34).sp,
                                     lineHeight = ((preferences.arabicFontSizeSp - 2).coerceIn(22, 34) * 1.75f).sp,
@@ -308,14 +433,20 @@ fun HomeScreen(
 
                             if (dailyVerse.translation.isNotBlank()) {
                                 Spacer(Modifier.height(12.dp))
-                                Text(
-                                    text = dailyVerse.translation,
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontSize = preferences.translationFontSizeSp.sp,
-                                        lineHeight = (preferences.translationFontSizeSp * 1.48f).sp
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                val isRtlTrans = dailyVerse.translation.any { it in '\u0600'..'\u06FF' }
+                                CompositionLocalProvider(
+                                    LocalLayoutDirection provides if (isRtlTrans) LayoutDirection.Rtl else LayoutDirection.Ltr
+                                ) {
+                                    Text(
+                                        text = dailyVerse.translation,
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontSize = preferences.translationFontSizeSp.sp,
+                                            lineHeight = (preferences.translationFontSizeSp * 1.48f).sp
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
                             }
 
                             Spacer(Modifier.height(16.dp))

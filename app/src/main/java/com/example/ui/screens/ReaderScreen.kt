@@ -1,6 +1,11 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -24,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
@@ -58,7 +64,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
@@ -82,6 +90,8 @@ import com.example.data.local.SurahEntity
 import com.example.data.local.UserPreferences
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.LocalNoorColors
+import com.example.ui.theme.formatAyahMarker
+import com.example.ui.theme.formatQuranText
 import com.example.ui.theme.toFontFamily
 import com.example.ui.viewmodel.ReaderTarget
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -111,6 +121,9 @@ fun ReaderScreen(
     onSelectPage: (Int) -> Unit,
     onJumpReference: (String) -> Boolean,
     onPositionChanged: (Int, Int, Int) -> Unit,
+    onSaveReadingRibbon: (surah: Int, ayah: Int, page: Int) -> Unit,
+    onClearReadingRibbon: () -> Unit,
+    onJumpToSavedRibbon: () -> Unit,
     onSetReadingMode: (ReadingMode) -> Unit,
     onToggleTranslation: () -> Unit,
     onPlayFromVerse: (Int, Int, Int?, Int?) -> Unit,
@@ -138,6 +151,7 @@ fun ReaderScreen(
     val strings = LocalAppStrings.current
     val noorColors = LocalNoorColors.current
     val clipboard = LocalClipboardManager.current
+    val haptics = LocalHapticFeedback.current
     val listState = rememberLazyListState()
 
     val currentSurah = remember(surahs, target.surahNumber) {
@@ -177,14 +191,19 @@ fun ReaderScreen(
         }
     }
 
-    // Persist last-read position as the user scrolls
-    LaunchedEffect(listState, ayahItems) {
+    // Track visible position in Verse-by-Verse mode ONLY (never overwrite while in Mushaf Page mode!)
+    var visibleCardPage by remember(target.pageNumber) { mutableStateOf(target.pageNumber) }
+    var visibleCardAyah by remember(target.scrollToAyah) { mutableStateOf(target.scrollToAyah) }
+    LaunchedEffect(listState, ayahItems, preferences.readingMode) {
+        if (preferences.readingMode != ReadingMode.VERSE_CARDS) return@LaunchedEffect
         snapshotFlow { listState.firstVisibleItemIndex }
             .distinctUntilChanged()
             .collect { firstIdx ->
                 val ayahIdx = (firstIdx - 1).coerceAtLeast(0)
                 val visibleItem = ayahItems.getOrNull(ayahIdx)
                 if (visibleItem != null) {
+                    visibleCardPage = visibleItem.ayah.page
+                    visibleCardAyah = visibleItem.ayah.ayahNumber
                     onPositionChanged(
                         visibleItem.ayah.surahNumber,
                         visibleItem.ayah.ayahNumber,
@@ -212,9 +231,28 @@ fun ReaderScreen(
     }
     var visibleMushafPage by remember(target.pageNumber) { mutableStateOf(target.pageNumber) }
     var visibleMushafSurah by remember(target.surahNumber) { mutableStateOf(target.surahNumber) }
-    val headerSurah = remember(surahs, preferences.readingMode, visibleMushafSurah, target.surahNumber) {
-        val num = if (preferences.readingMode == ReadingMode.MUSHAF_PAGE) visibleMushafSurah else target.surahNumber
-        surahs.firstOrNull { it.number == num }
+    var visibleMushafAyah by remember(target.scrollToAyah) { mutableStateOf(target.scrollToAyah) }
+    val activePage = if (preferences.readingMode == ReadingMode.MUSHAF_PAGE) {
+        visibleMushafPage
+    } else {
+        visibleCardPage
+    }
+    val activeSurahNum = if (preferences.readingMode == ReadingMode.MUSHAF_PAGE) {
+        visibleMushafSurah
+    } else {
+        target.surahNumber
+    }
+    val activeAyahNum = if (preferences.readingMode == ReadingMode.MUSHAF_PAGE) {
+        visibleMushafAyah
+    } else {
+        visibleCardAyah
+    }
+    val isOnSavedRibbonPage = preferences.hasSavedRibbon && preferences.savedBookmarkPage == activePage
+    val savedRibbonSurah = remember(surahs, preferences.savedBookmarkSurah) {
+        surahs.firstOrNull { it.number == preferences.savedBookmarkSurah }
+    }
+    val headerSurah = remember(surahs, activeSurahNum) {
+        surahs.firstOrNull { it.number == activeSurahNum }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -255,13 +293,8 @@ fun ReaderScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             val firstAyah = ayahItems.firstOrNull()?.ayah
-                            val shownPage = if (preferences.readingMode == ReadingMode.MUSHAF_PAGE) {
-                                visibleMushafPage
-                            } else {
-                                firstAyah?.page ?: currentSurah?.startPage ?: 1
-                            }
                             Text(
-                                text = "${strings.juz} ${firstAyah?.juz ?: headerSurah?.startJuz ?: 1} • ${strings.page} $shownPage",
+                                text = "${strings.juz} ${firstAyah?.juz ?: headerSurah?.startJuz ?: 1} • ${strings.page} $activePage",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -271,6 +304,25 @@ fun ReaderScreen(
                 }
 
                 Spacer(Modifier.width(4.dp))
+
+                // One-Tap Save / Pin Reading Ribbon Button
+                IconButton(
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        if (isOnSavedRibbonPage) {
+                            onClearReadingRibbon()
+                        } else {
+                            onSaveReadingRibbon(activeSurahNum, activeAyahNum, activePage)
+                        }
+                    },
+                    modifier = Modifier.testTag("reader_save_ribbon_button")
+                ) {
+                    Icon(
+                        imageVector = if (isOnSavedRibbonPage) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkAdd,
+                        contentDescription = if (isOnSavedRibbonPage) strings.savedHereLabel else strings.saveReadingPage,
+                        tint = if (isOnSavedRibbonPage) noorColors.goldAccent else MaterialTheme.colorScheme.primary
+                    )
+                }
 
                 IconButton(
                     onClick = onToggleTranslation,
@@ -309,9 +361,17 @@ fun ReaderScreen(
         // Multiple Reading Modes Switcher (Full Page Mushaf / Verse-by-Verse / Continuous Flow)
         ReadingModeSwitcherBar(
             selectedMode = preferences.readingMode,
-            onSelectMode = onSetReadingMode
+            onSelectMode = { newMode ->
+                if (preferences.readingMode == ReadingMode.MUSHAF_PAGE && newMode != ReadingMode.MUSHAF_PAGE) {
+                    onSelectSurah(visibleMushafSurah, visibleMushafAyah)
+                } else if (preferences.readingMode != ReadingMode.MUSHAF_PAGE && newMode == ReadingMode.MUSHAF_PAGE) {
+                    onSelectPage(visibleCardPage)
+                }
+                onSetReadingMode(newMode)
+            }
         )
 
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
         when (preferences.readingMode) {
             ReadingMode.MUSHAF_PAGE -> {
                 FullPageMushafPager(
@@ -327,6 +387,7 @@ fun ReaderScreen(
                     onPageChanged = { page, s, a ->
                         visibleMushafPage = page
                         visibleMushafSurah = s
+                        visibleMushafAyah = a
                         onPositionChanged(s, a, page)
                     },
                     onPlayFromVerse = { s, a -> onPlayFromVerse(s, a, null, null) },
@@ -489,7 +550,7 @@ fun ReaderScreen(
                             // Verified Uthmani Arabic Script (strictly RTL)
                             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                                 Text(
-                                    text = "${item.ayah.arabicUthmani} ﴿${ArabicNormalizer.toArabicDigits(item.ayah.ayahNumber)}﴾",
+                                    text = "${preferences.arabicFont.formatQuranText(item.ayah.arabicUthmani)} ${preferences.arabicFont.formatAyahMarker(item.ayah.ayahNumber)}",
                                     fontFamily = preferences.arabicFont.toFontFamily(),
                                     fontSize = preferences.arabicFontSizeSp.sp,
                                     lineHeight = (preferences.arabicFontSizeSp * 1.9f).sp,
@@ -506,22 +567,29 @@ fun ReaderScreen(
                                 Spacer(Modifier.height(12.dp))
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     item.translations.forEach { (editionName, text) ->
-                                        Column {
-                                            Text(
-                                                text = text,
-                                                style = MaterialTheme.typography.bodyLarge.copy(
-                                                    fontSize = preferences.translationFontSizeSp.sp,
-                                                    lineHeight = (preferences.translationFontSizeSp * 1.55f).sp
-                                                ),
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                            if (item.translations.size > 1) {
+                                        val isRtlTranslation = text.any { it in '\u0600'..'\u06FF' }
+                                        CompositionLocalProvider(
+                                            LocalLayoutDirection provides if (isRtlTranslation) LayoutDirection.Rtl else LayoutDirection.Ltr
+                                        ) {
+                                            Column(modifier = Modifier.fillMaxWidth()) {
                                                 Text(
-                                                    text = "— $editionName",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
-                                                    modifier = Modifier.padding(top = 2.dp)
+                                                    text = text,
+                                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                                        fontSize = preferences.translationFontSizeSp.sp,
+                                                        lineHeight = (preferences.translationFontSizeSp * 1.55f).sp
+                                                    ),
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    textAlign = TextAlign.Start,
+                                                    modifier = Modifier.fillMaxWidth()
                                                 )
+                                                if (item.translations.size > 1) {
+                                                    Text(
+                                                        text = "— $editionName",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
+                                                        modifier = Modifier.padding(top = 2.dp)
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -586,6 +654,85 @@ fun ReaderScreen(
                 }
             }
         }
+        }
+        }
+
+        // Thumb-Zone Return-to-Saved-Page / Move-Ribbon-Here Bar (visible whenever browsing away from pinned ribbon)
+        AnimatedVisibility(
+            visible = preferences.hasSavedRibbon && preferences.savedBookmarkPage != activePage,
+            enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+            exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .testTag("return_to_saved_ribbon_bar"),
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, noorColors.goldAccent.copy(alpha = 0.55f)),
+                tonalElevation = 3.dp
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onJumpToSavedRibbon()
+                            }
+                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Bookmark,
+                            contentDescription = null,
+                            tint = noorColors.goldAccent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        val savedSurahLabel = savedRibbonSurah?.let {
+                            if (strings.isArabic) it.nameArabic else it.nameEnglish
+                        } ?: ""
+                        val savedPageText = if (strings.isArabic) {
+                            "${strings.returnToSavedPage}: ص ${ArabicNormalizer.toArabicDigits(preferences.savedBookmarkPage)}" +
+                                if (savedSurahLabel.isNotBlank()) " • $savedSurahLabel" else ""
+                        } else {
+                            "${strings.returnToSavedPage}: p.${preferences.savedBookmarkPage}" +
+                                if (savedSurahLabel.isNotBlank()) " • $savedSurahLabel" else ""
+                        }
+                        Text(
+                            text = savedPageText,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    FilledTonalButton(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onSaveReadingRibbon(activeSurahNum, activeAyahNum, activePage)
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(32.dp)
+                    ) {
+                        Text(
+                            text = strings.moveRibbonHere,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -754,7 +901,7 @@ private fun SurahHeaderPlaque(
                 Spacer(Modifier.height(10.dp))
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     Text(
-                        text = bismillahText,
+                        text = arabicFont.formatQuranText(bismillahText),
                         fontFamily = arabicFont.toFontFamily(),
                         fontSize = 24.sp,
                         color = MaterialTheme.colorScheme.onSurface,

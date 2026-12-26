@@ -62,6 +62,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.audio.AudioPlaybackState
 import com.example.audio.PackDownloadProgress
@@ -764,18 +765,34 @@ fun QuickReadabilitySheet(
             }
 
             Text(strings.arabicFontTitle, style = MaterialTheme.typography.titleSmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(
-                    QuranArabicFont.AMIRI_QURAN to "Uthmani",
-                    QuranArabicFont.SCHEHERAZADE to "Naskh",
-                    QuranArabicFont.NOTO_NASKH to "Modern"
-                ).forEach { (font, label) ->
-                    FilterChip(
-                        selected = preferences.arabicFont == font,
-                        onClick = { onSetArabicFont(font) },
-                        label = { Text(label, style = MaterialTheme.typography.labelSmall) },
-                        modifier = Modifier.weight(1f)
-                    )
+            val fontOptions = listOf(
+                QuranArabicFont.KFGQPC_HAFS to if (strings.isArabic) "مصحف المدينة" else "Madani Hafs",
+                QuranArabicFont.AMIRI_QURAN to if (strings.isArabic) "الأميري" else "Amiri Quran",
+                QuranArabicFont.SCHEHERAZADE to if (strings.isArabic) "شهرزاد" else "Scheherazade",
+                QuranArabicFont.NOTO_NASKH to if (strings.isArabic) "نسخ نوتو" else "Noto Naskh"
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                fontOptions.chunked(2).forEach { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowItems.forEach { (font, label) ->
+                            FilterChip(
+                                selected = preferences.arabicFont == font,
+                                onClick = { onSetArabicFont(font) },
+                                label = {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
                 }
             }
 

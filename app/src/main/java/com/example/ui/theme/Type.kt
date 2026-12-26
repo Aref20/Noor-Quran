@@ -7,7 +7,12 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.local.ArabicNormalizer
 import com.example.data.local.QuranArabicFont
+
+val KfgqpcHafsFontFamily = FontFamily(
+    Font(R.font.kfgqpc_uthmanic_hafs, FontWeight.Normal)
+)
 
 val AmiriQuranFontFamily = FontFamily(
     Font(R.font.amiri_quran, FontWeight.Normal)
@@ -35,9 +40,46 @@ val BodySansFontFamily = FontFamily(
 )
 
 fun QuranArabicFont.toFontFamily(): FontFamily = when (this) {
+    QuranArabicFont.KFGQPC_HAFS -> KfgqpcHafsFontFamily
     QuranArabicFont.AMIRI_QURAN -> AmiriQuranFontFamily
     QuranArabicFont.SCHEHERAZADE -> ScheherazadeFontFamily
     QuranArabicFont.NOTO_NASKH -> NotoNaskhFontFamily
+}
+
+/**
+ * Maps canonical Unicode Uthmani text to King Fahd Complex v18's native OpenType mark slots
+ * when rendering with [QuranArabicFont.KFGQPC_HAFS] (`UthmanicHafs1Ver18.ttf`), preventing
+ * dotted-circle stubs and rendering authentic Quranic head-of-khah Jazm and rounded-zero marks.
+ * For standard Unicode fonts (Amiri Quran, Scheherazade, Noto Naskh), text is returned unchanged.
+ */
+fun QuranArabicFont.formatQuranText(text: String): String {
+    if (this != QuranArabicFont.KFGQPC_HAFS) return text
+    return buildString(text.length) {
+        for (ch in text) {
+            append(
+                when (ch) {
+                    '\u0652' -> '\u06E1' // Sukun -> KFGQPC head-of-khah Jazm
+                    '\u06DF' -> '\u0652' // Small high rounded zero -> KFGQPC zero-width rounded zero
+                    '\u06EB' -> '\u06EC' // Ishmam (12:11) -> KFGQPC native high stop
+                    '\u06E3' -> '\u06DC' // Small low seen (52:37) -> KFGQPC native small seen
+                    else -> ch
+                }
+            )
+        }
+    }
+}
+
+/**
+ * Formats an end-of-ayah marker matching the selected Quranic font.
+ * King Fahd Complex's Uthmanic Hafs font renders plain Arabic-Indic digits inside ornate
+ * Madani Mushaf ayah rosettes via built-in OpenType ligatures.
+ */
+fun QuranArabicFont.formatAyahMarker(ayahNumber: Int): String {
+    val digits = ArabicNormalizer.toArabicDigits(ayahNumber)
+    return when (this) {
+        QuranArabicFont.KFGQPC_HAFS -> digits
+        else -> "﴿$digits﴾"
+    }
 }
 
 val NoorTypography = Typography(

@@ -5,13 +5,17 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.audio.QuranAudioController
 import com.example.data.local.ArabicNormalizer
+import com.example.data.local.MushafLine
+import com.example.data.local.MushafPageLayoutStore
 import com.example.data.local.NoorDatabase
+import com.example.data.local.QuranArabicFont
 import com.example.data.local.QuranDatasetSeeder
 import com.example.data.local.ReadingMode
 import com.example.data.local.SeedState
 import com.example.data.local.UserPreferences
 import com.example.data.remote.AlQuranApi
 import com.example.data.remote.ReciterCatalog
+import com.example.ui.theme.formatQuranText
 import com.example.widget.DailyVerseCatalog
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -27,10 +31,23 @@ import org.robolectric.annotation.Config
 class ExampleRobolectricTest {
 
     @Test
-    fun `defaults use Arabic UI and Full Page Mushaf mode`() {
+    fun `defaults use Arabic UI, Full Page Mushaf mode, and direct launch to last read`() {
         val defaults = UserPreferences()
         assertEquals("ar", defaults.uiLanguage)
         assertEquals(ReadingMode.MUSHAF_PAGE, defaults.readingMode)
+        assertEquals(QuranArabicFont.KFGQPC_HAFS, defaults.arabicFont)
+        assertTrue(defaults.openDirectToLastRead)
+        assertEquals(1, defaults.resumePage)
+
+        val pinned = defaults.copy(
+            lastPage = 293,
+            savedBookmarkPage = 24,
+            savedBookmarkSurah = 2,
+            savedBookmarkAyah = 154
+        )
+        assertTrue(pinned.hasSavedRibbon)
+        assertEquals(24, pinned.resumePage)
+        assertEquals(2, pinned.resumeSurah)
     }
 
     @Test
@@ -59,6 +76,26 @@ class ExampleRobolectricTest {
             assertNotNull("Expected Ayat al-Kursi (2:255)", kursii)
             assertTrue(kursii!!.arabicUthmani.isNotBlank())
             assertNotNull(DailyVerseCatalog.loadTodayVerse(dao))
+
+            // Verify clean KFGQPC text (no BOM on 1:1, no duplicated Bismillah baked into 2:1)
+            val fatiha1 = dao.getAyah(1, 1)!!
+            assertTrue("Expected no BOM in 1:1", !fatiha1.arabicUthmani.contains('\ufeff'))
+            val baqarah1 = dao.getAyah(2, 1)!!
+            assertTrue("Expected 2:1 without duplicated Bismillah", !baqarah1.arabicUthmani.startsWith("بِسْمِ"))
+            val baqarah5 = dao.getAyah(2, 5)!!
+            val formatted5 = QuranArabicFont.KFGQPC_HAFS.formatQuranText(baqarah5.arabicUthmani)
+            assertTrue("Expected no U+06DF stub mark in KFGQPC display text", !formatted5.contains('\u06DF'))
+            assertTrue("Expected KFGQPC head-of-khah jazm in display text", formatted5.contains('\u06E1'))
+
+            // Verify 604-page Madani Mushaf line layout loads cleanly (8 lines on p1-2, 15 lines on p3-604)
+            val allLayouts = MushafPageLayoutStore.loadAll(context)
+            assertEquals(604, allLayouts.size)
+            assertEquals(8, allLayouts[1]?.size)
+            assertEquals(8, allLayouts[2]?.size)
+            assertEquals(15, allLayouts[15]?.size)
+            assertEquals(15, allLayouts[604]?.size)
+            assertTrue(allLayouts[1]?.first() is MushafLine.SurahHeader)
+            assertTrue(allLayouts[2]?.get(1) is MushafLine.Bismillah)
 
             // Verify diacritic-insensitive Arabic search
             val searchHits = dao.searchArabicAyahs(ArabicNormalizer.normalize("الحمد لله"))
